@@ -2670,6 +2670,11 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "annotations": {
+                  "type": "object",
+                  "additionalProperties": { "type": "string" },
+                  "description": "Grafana annotations merged over the rule's description (for example runbook_url); a description key replaces the default."
+                },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -2719,6 +2724,11 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "annotations": {
+                  "type": "object",
+                  "additionalProperties": { "type": "string" },
+                  "description": "Grafana annotations merged over the rule's description (for example runbook_url); a description key replaces the default."
+                },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -2768,6 +2778,11 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "annotations": {
+                  "type": "object",
+                  "additionalProperties": { "type": "string" },
+                  "description": "Grafana annotations merged over the rule's description (for example runbook_url); a description key replaces the default."
+                },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -2817,6 +2832,11 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "annotations": {
+                  "type": "object",
+                  "additionalProperties": { "type": "string" },
+                  "description": "Grafana annotations merged over the rule's description (for example runbook_url); a description key replaces the default."
+                },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -2872,6 +2892,11 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "annotations": {
+                  "type": "object",
+                  "additionalProperties": { "type": "string" },
+                  "description": "Grafana annotations merged over the rule's description (for example runbook_url); a description key replaces the default."
+                },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -2927,6 +2952,11 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "annotations": {
+                  "type": "object",
+                  "additionalProperties": { "type": "string" },
+                  "description": "Grafana annotations merged over the rule's description (for example runbook_url); a description key replaces the default."
+                },
                 "enabled": {
                   "type": "boolean"
                 },

@@ -453,3 +453,45 @@ tests:
       - notMatchRegex:
           path: spec.rules[5].data[0].model.rawSql
           pattern: "NOT LIKE '[^']*%'"
+
+  - it: merges a standard rule's annotations over its description
+    set:
+      alerts:
+        standard:
+          serverErrorRatio:
+            annotations:
+              runbook_url: https://github.com/MyCarrier-Engineering/MC.Invoice/blob/integration/Runbook.md#server-errors
+    asserts:
+      - equal:
+          path: spec.rules[0].annotations
+          value:
+            description: More than 30% server http errors in Invoice service over the last 5 minutes.
+            runbook_url: https://github.com/MyCarrier-Engineering/MC.Invoice/blob/integration/Runbook.md#server-errors
+      - equal:
+          path: spec.rules[1].annotations
+          value:
+            description: More than 30% client http errors in Invoice service over the last 5 minutes.
+
+  - it: replaces the default description when annotations set one
+    set:
+      alerts:
+        standard:
+          serverErrorCount:
+            annotations:
+              description: Invoice answered more than 5 server errors in 5 minutes.
+    asserts:
+      - equal:
+          path: spec.rules[2].annotations
+          value:
+            description: Invoice answered more than 5 server errors in 5 minutes.
+
+  - it: fails when a standard rule annotation is not a string
+    set:
+      alerts:
+        standard:
+          serverErrorRatio:
+            annotations:
+              runbook_url: 1
+    asserts:
+      - failedTemplate:
+          errorPattern: "runbook_url"
