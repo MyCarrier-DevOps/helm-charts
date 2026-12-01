@@ -35,7 +35,7 @@ and each analysis step runs a Job that sends the same request as the hook (v1, o
 `http` Service port, and the run keeps its path; another host or port fails the render), `RunKind: canary` and `SlipStep: none` inside `TestEnvironmentVariables`, and
 `Tolerations: []`. `apikey` must be unset (the shared key) or a `vault:` reference. The Job polls TestEngine's `GET /v1/runs/{id}` and exits 0 only when
 the run passes, so a failing suite aborts the canary. The hook and the prod-tests ConfigMap do not change. Every canary
-Rollout application needs `testdefinitions` where `tests` is listed, and TestEngine must run with `RUN_KINDS_ENABLED=true`. See
+Rollout application needs a `testdefinitions` entry without `schedule` where `tests` is listed, and TestEngine must run with `RUN_KINDS_ENABLED=true`. See
 the stack-values guidance (Rollouts, Analysis) for the timeout (`analysis.tests.timeout`, default `7m`, plus
 `analysis.tests.startupSeconds`, default `120`), the canary budget and the barrier window. A Rollout
 whose property is not `canary` ignores `tests`: it renders no tests template and runs none of its checks.
@@ -380,7 +380,7 @@ testtrigger:
 ### What the CronJob does
 
 Each tick posts the request once (`concurrencyPolicy: Forbid`, a 60-second curl timeout). A `200` exits 0, and so does a
-`409` whose detail starts with `loop_lease_held`: a loop of that test is already running. Any other answer, or no
+`409` whose body contains `loop_lease_held`: a loop of that test is already running. Any other answer, or no
 answer, exits 1. The CronJob keeps the last 3 successful and the last failed Job. No `timeZone` is set, so the schedule
 runs in the time zone of the cluster's kube-controller-manager.
 

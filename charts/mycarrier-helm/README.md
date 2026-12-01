@@ -220,7 +220,7 @@ mirror.
 
 | Values | Effect |
 |---|---|
-| `analysis.templates: [tests]` | Every canary Rollout application needs `testtrigger.testdefinitions` in that environment, or the render fails. The template renders in every environment where it is listed, like `health`. To roll back, remove `tests` from the list. |
+| `analysis.templates: [tests]` | Every canary Rollout application needs a `testtrigger.testdefinitions` entry without `schedule` in that environment, or the render fails. The template renders in every environment where it is listed, like `health`. To roll back, remove `tests` from the list. |
 | `analysis.tests.timeout` (default `7m`) | The poll budget. The Job's `activeDeadlineSeconds` is the timeout + `startupSeconds` (540 s by default), and the canary budget counts it, with the 33 s Argo Rollouts can take to see the Job end, for each analysis step: 4779 s for `standard`, 1653 s for `fast` and 4053 s for `manual` with `dark: false` (which `tests` needs since the release after 4.7.12) and the other defaults. With the coordinator on and more than one canary Rollout, one Rollout's longest run of an analysis step (its longest template; a Job adds ceil(sqrt(2 x `activeDeadlineSeconds`)) for Argo to see it end) minus another's shortest ((count - 1) x interval of its templates) must stay below the next barrier's timeout (9m), or the render fails: two Rollouts with the defaults wait 513 s. Several analysis steps between two barriers add up; each Rollout's own `analysisTemplates` replacements count; at `dark-passed` only the leader's `tests-dark` counts. A release with one canary Rollout has no barrier wait. |
 | `analysis.tests.startupSeconds` (default `120`, 30 to 600) | Slack for the Job's pod to start (scheduling, an on-demand node, the image pull, Vault injection): Kubernetes counts `activeDeadlineSeconds` from the Job's creation. A pod still Pending past it ends `DeadlineExceeded`, with no `FAIL:` line, and a TestEngine run already started is left running. |
 | `analysis.tests.image` | The Job's Python image; the default is the pinned image of the alerts check. |
@@ -292,7 +292,7 @@ latency against stable on callees that take most of their traffic from a sibling
 | Before | Edit |
 |---|---|
 | A release with two or more canary Rollouts and no `global.strategy.canary.leader` | Set `leader` to the application that runs the dark suite, or set `dark: false`. The render fails in every environment. |
-| A leader without `testtrigger.testdefinitions` in an environment | Add test definitions to it in every environment, define a `tests-dark` entry under its `analysisTemplates`, or set `dark: false` there. The render fails in every environment, also where the steps do not render. |
+| A leader without a `testtrigger.testdefinitions` entry without `schedule` in an environment | Add test definitions to it in every environment, define a `tests-dark` entry under its `analysisTemplates`, or set `dark: false` there. The render fails in every environment, also where the steps do not render. |
 | `tests` in `analysis.templates` | Set `dark: false` with it until Q54 is resolved, or remove `tests`: the dark stage runs the suite once at weight 0. |
 | A frontend Rollout in a multi-frontend release | Set `dark: false`: the header route would also go into the shared `-multifrontend` VirtualService. |
 | `darkReplicas: 1` | Remove it, or set 2 or more. |
