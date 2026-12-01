@@ -451,6 +451,47 @@ tests:
       - failedTemplate:
           errorPattern: "targetEnvironment.*does not match pattern"
 
+  - it: fails the render for a schedule the API server would refuse (four fields)
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * *"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "schedule.*does not match pattern"
+
+  - it: accepts every schedule form the API server accepts (@every, extra spaces between fields)
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: every
+          schedule: "@every 5m"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+        - name: spaced
+          schedule: "*/5  * * * *"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    template: scheduledtriggertestengine.yaml
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.schedule
+          value: "@every 5m"
+        documentIndex: 0
+      - equal:
+          path: spec.schedule
+          value: "*/5  * * * *"
+        documentIndex: 1
+
   - it: fails the render for two scheduled definitions with the same name
     set:
       applications.web.testtrigger.testdefinitions:
