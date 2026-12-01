@@ -1436,7 +1436,27 @@ cronjobs:
 - `"0 0 1 * *"` - Monthly on the 1st
 - `"0 9 * * 1-5"` - Weekdays at 9 AM
 
-### Deploying an In-Cluster MongoDB (internal tools)
+### Labs Cluster Opt-In Values
+
+Three optional values for stacks on the isolated labs cluster. With none set, the chart renders what it did before.
+
+```yaml
+global:
+  vault:                       # bank-vaults annotations; a key left empty keeps azure / clusterauth / appcluster
+    authMethod: jwt
+    path: labsauth
+    role: lab-dev
+  projectedToken:              # projected service-account token; nothing renders while audience is empty
+    audience: snowflake-labs
+    # mountPath: /var/run/secrets/labs/token   # read-only; the token is the file `token` in it
+    # expirationSeconds: 3600
+```
+
+The projected token (volume `labs-projected-token`) is mounted in every application container of Deployments,
+Rollouts, StatefulSets, Jobs and CronJobs. The MongoDB image repository override is
+`dependencyDeployments.mongodb.image.repository`, below.
+
+### Deploying an In-Cluster MongoDB (internal tools and labs POCs)
 
 `dependencyDeployments.mongodb.enabled: true` deploys a MongoDB replica set, `<appStack>-mongodb`, in the stack's
 namespace, rendered from the [mc-mongodb](../mc-mongodb) subchart's named templates. It needs the MongoDB operator
@@ -1454,6 +1474,7 @@ dependencyDeployments:
     # members: 3                  # default: 3 in production, 1 elsewhere
     # version: "8.0.34"             # pulled as <version>-ubi8: it must exist upstream with that suffix
     # storage: { size: 10Gi, storageClassName: "" }
+    # image: { repository: quay.io/mongodb/mongodb-community-server }   # a cluster that cannot pull through Harbor (labs); default: the Harbor quay-proxy
     # resources: {...}
     # backup: { schedule: "0 2 * * *", timeZone: Etc/UTC, retentionDays: 7 }
     # backup: { enabled: true, container: <cluster's container> }   # outside production
@@ -1783,30 +1804,36 @@ When contributing to this chart, please follow the coding standards defined in t
 
 ### Global Settings
 
-| Name                                  | Description                                                                                                                   | Value         |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `global.appStack`                     | Application stack name, used for naming resources and grouping applications                                                   | `app`         |
-| `global.gitbranch`                    | Name of the git branch (used for feature branches)                                                                            | `""`          |
-| `global.branchlabel`                  | Label for the branch, used for reference label                                                                                | `""`          |
-| `global.language`                     | Default programming language for applications (can be overridden at application level)                                        | `csharp`      |
-| `global.disableLanguageSecrets`       | Do not inject the language's default secrets and environment variables (the stack supplies its own)                           | `false`       |
-| `global.v2migration`                  | Flag to indicate if we are migrating to v2 (enables certain ArgoCD sync options)                                              | `false`       |
-| `global.commitDeployed`               | Label for the deployed commit (used for tracking deployments)                                                                 | `""`          |
-| `global.correlationId`                | Correlation ID for tracking deployments across systems                                                                        | `""`          |
-| `global.deploymentStrategy`           | The repository's deployment-strategy property, passed in by chart-renderer; only canary turns on the canary steps of Rollouts | `""`          |
-| `global.argoEventsInstance`           | Argo Events namespace the render pipeline runs in (argo-events|argo-events-test); selects TestEngine deployment               | `argo-events` |
-| `global.env`                          | Global environment variables shared across all applications                                                                   | `{}`          |
-| `global.dependencies`                 | Dependency flags to control infrastructure resources                                                                          |               |
-| `global.dependencies.mongodb`         | Enable MongoDB dependency                                                                                                     | `false`       |
-| `global.dependencies.elasticsearch`   | Enable Elasticsearch dependency                                                                                               | `false`       |
-| `global.dependencies.redis`           | Enable Redis dependency                                                                                                       | `false`       |
-| `global.dependencies.postgres`        | Enable PostgreSQL dependency                                                                                                  | `false`       |
-| `global.dependencies.sqlserver`       | Enable SQL Server dependency                                                                                                  | `false`       |
-| `global.dependencies.clickhouse`      | Enable ClickHouse dependency                                                                                                  | `false`       |
-| `global.dependencies.azureservicebus` | Enable Azure Service Bus dependency                                                                                           | `false`       |
-| `global.dependencies.redpanda`        | Enable Redpanda dependency                                                                                                    | `false`       |
-| `global.dependencies.loadsure`        | Enable Loadsure dependency                                                                                                    | `false`       |
-| `global.dependencies.chargify`        | Enable Chargify dependency                                                                                                    | `false`       |
+| Name                                      | Description                                                                                                                   | Value                         |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `global.appStack`                         | Application stack name, used for naming resources and grouping applications                                                   | `app`                         |
+| `global.gitbranch`                        | Name of the git branch (used for feature branches)                                                                            | `""`                          |
+| `global.branchlabel`                      | Label for the branch, used for reference label                                                                                | `""`                          |
+| `global.language`                         | Default programming language for applications (can be overridden at application level)                                        | `csharp`                      |
+| `global.disableLanguageSecrets`           | Do not inject the language's default secrets and environment variables (the stack supplies its own)                           | `false`                       |
+| `global.v2migration`                      | Flag to indicate if we are migrating to v2 (enables certain ArgoCD sync options)                                              | `false`                       |
+| `global.commitDeployed`                   | Label for the deployed commit (used for tracking deployments)                                                                 | `""`                          |
+| `global.correlationId`                    | Correlation ID for tracking deployments across systems                                                                        | `""`                          |
+| `global.deploymentStrategy`               | The repository's deployment-strategy property, passed in by chart-renderer; only canary turns on the canary steps of Rollouts | `""`                          |
+| `global.argoEventsInstance`               | Argo Events namespace the render pipeline runs in (argo-events|argo-events-test); selects TestEngine deployment               | `argo-events`                 |
+| `global.env`                              | Global environment variables shared across all applications                                                                   | `{}`                          |
+| `global.vault.authMethod`                 | Vault auth method for the bank-vaults annotations (empty keeps azure)                                                         | `""`                          |
+| `global.vault.path`                       | Vault auth mount path for the bank-vaults annotations (empty keeps clusterauth)                                               | `""`                          |
+| `global.vault.role`                       | Vault role for the bank-vaults annotations (empty keeps appcluster)                                                           | `""`                          |
+| `global.projectedToken.audience`          | Audience of a projected service-account token mounted in every application container (empty adds no token)                    | `""`                          |
+| `global.projectedToken.mountPath`         | Directory the projected token volume is mounted at, read-only; the token is the file token in it                              | `/var/run/secrets/labs/token` |
+| `global.projectedToken.expirationSeconds` | Lifetime of the projected token in seconds (the kubelet refreshes it before it expires)                                       | `3600`                        |
+| `global.dependencies`                     | Dependency flags to control infrastructure resources                                                                          |                               |
+| `global.dependencies.mongodb`             | Enable MongoDB dependency                                                                                                     | `false`                       |
+| `global.dependencies.elasticsearch`       | Enable Elasticsearch dependency                                                                                               | `false`                       |
+| `global.dependencies.redis`               | Enable Redis dependency                                                                                                       | `false`                       |
+| `global.dependencies.postgres`            | Enable PostgreSQL dependency                                                                                                  | `false`                       |
+| `global.dependencies.sqlserver`           | Enable SQL Server dependency                                                                                                  | `false`                       |
+| `global.dependencies.clickhouse`          | Enable ClickHouse dependency                                                                                                  | `false`                       |
+| `global.dependencies.azureservicebus`     | Enable Azure Service Bus dependency                                                                                           | `false`                       |
+| `global.dependencies.redpanda`            | Enable Redpanda dependency                                                                                                    | `false`                       |
+| `global.dependencies.loadsure`            | Enable Loadsure dependency                                                                                                    | `false`                       |
+| `global.dependencies.chargify`            | Enable Chargify dependency                                                                                                    | `false`                       |
 
 ### Environment Settings
 
@@ -1881,7 +1908,7 @@ When contributing to this chart, please follow the coding standards defined in t
 | `alerts.interval`                 | Rule group evaluation interval                                                                                                                                                                                                         | `60s`                |
 | `alerts.paused`                   | Default isPaused for standard and compact rules (raw rules keep their own isPaused)                                                                                                                                                    | `false`              |
 | `alerts.filters.excludedPaths`    | Paths left out of the alerts on the service's own HTTP responses (serverErrorRatio, clientErrorRatio, serverErrorCount, http503Returned): url.path values, or http.route values for nodejs                                             | `[]`                 |
-| `alerts.filters.excludedServices` | ServiceName prefixes left out of every standard alert (NOT LIKE '<prefix>%', ILIKE for nodejs), for another stack's services that serviceName also matches                                                                            | `[]`                 |
+| `alerts.filters.excludedServices` | ServiceName prefixes left out of every standard alert (NOT LIKE '<prefix>%', ILIKE for nodejs), for another stack's services that serviceName also matches                                                                             | `[]`                 |
 | `alerts.standard`                 | Overrides of the standard alerts global.language supplies (csharp, nodejs; see ALERTS.md), per alert and field: enabled, severity (sev1/sev2/sev3), threshold, for, title, paused, noDataState, execErrState and the alert's own lists | `{}`                 |
 | `alerts.additional`               | Additional rules keyed by name: compact (title, severity, sql, ...) or raw (rule: a Grafana AlertRule)                                                                                                                                 | `{}`                 |
 | `alerts.contactPoints.enabled`    | Render the stack's contact points and notification route; false renders the rules only, so the alerts take Grafana's default notification route and do not page (e.g. a test app)                                                      | `true`               |

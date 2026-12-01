@@ -16,6 +16,12 @@
 ## @param global.deploymentStrategy The repository's deployment-strategy property, passed in by chart-renderer; only canary turns on the canary steps of Rollouts
 ## @param global.argoEventsInstance Argo Events namespace the render pipeline runs in (argo-events|argo-events-test); selects TestEngine deployment
 ## @param global.env [object] Global environment variables shared across all applications
+## @param global.vault.authMethod Vault auth method for the bank-vaults annotations (empty keeps azure)
+## @param global.vault.path Vault auth mount path for the bank-vaults annotations (empty keeps clusterauth)
+## @param global.vault.role Vault role for the bank-vaults annotations (empty keeps appcluster)
+## @param global.projectedToken.audience Audience of a projected service-account token mounted in every application container (empty adds no token)
+## @param global.projectedToken.mountPath Directory the projected token volume is mounted at, read-only; the token is the file token in it
+## @param global.projectedToken.expirationSeconds Lifetime of the projected token in seconds (the kubelet refreshes it before it expires)
 ## @extra global.dependencies Dependency flags to control infrastructure resources
 ## @param global.dependencies.mongodb Enable MongoDB dependency
 ## @param global.dependencies.elasticsearch Enable Elasticsearch dependency
@@ -44,6 +50,18 @@ global:
   deploymentStrategy: ""
   argoEventsInstance: "argo-events" # Argo Events namespace the render pipeline runs in (argo-events|argo-events-test). Selects which TestEngine deployment receives test trigger payloads. Set by render-deploy-core.yaml from K8S_NAMESPACE.
   env: {}
+  # Vault auth for the bank-vaults annotations. Set only on a cluster that does not authenticate with azure at
+  # clusterauth as appcluster (labs uses jwt at labsauth); a key left empty keeps that default.
+  vault:
+    authMethod: ""
+    path: ""
+    role: ""
+  # Opt-in projected service-account token for application code that exchanges it with an external service. Nothing
+  # renders while audience is empty. The volume is named labs-projected-token.
+  projectedToken:
+    audience: ""
+    mountPath: /var/run/secrets/labs/token
+    expirationSeconds: 3600
   # Canary settings for every application with deploymentType rollout (release-wide, so every Rollout of a release
   # runs the same steps). The steps render only when global.deploymentStrategy is canary, and then in prod only unless
   # stepsOutsideProd is true (outside prod: steps: []). The chart injects the stable and -preview Services, Istio
@@ -1510,8 +1528,8 @@ isEnvironmentDeploy: false
 # ============================================================================
 
 ## @section Dependency deployments
-## Dependencies deployed in-cluster alongside the stack, for internal tools. Product applications use the shared
-## services (global.dependencies), e.g. MongoDB Atlas.
+## Dependencies deployed in-cluster alongside the stack, for internal tools and for labs POCs. Other product
+## applications use the shared services (global.dependencies), e.g. MongoDB Atlas.
 
 ## @param dependencyDeployments.mongodb.enabled Deploy a MongoDB replica set with the stack; MONGODB_URI in its application containers reads the connection string
 dependencyDeployments:

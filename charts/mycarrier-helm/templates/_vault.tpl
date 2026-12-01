@@ -1,9 +1,11 @@
+{{- /* global.vault (authMethod, path, role) overrides the auth the annotations name; each key left unset keeps its default. */}}
 {{- define "helm.annotations.vault" -}}
+{{- $vault := dig "vault" dict ((.Values | default dict).global | default dict) }}
 vault.security.banzaicloud.io/vault-addr: "https://vault.mycarrier.tech"
 vault.security.banzaicloud.io/mutate-probes: "true"
-vault.security.banzaicloud.io/vault-auth-method: azure
-vault.security.banzaicloud.io/vault-path: clusterauth
-vault.security.banzaicloud.io/vault-role: appcluster
+vault.security.banzaicloud.io/vault-auth-method: {{ $vault.authMethod | default "azure" }}
+vault.security.banzaicloud.io/vault-path: {{ $vault.path | default "clusterauth" }}
+vault.security.banzaicloud.io/vault-role: {{ $vault.role | default "appcluster" }}
 vault.security.banzaicloud.io/run-as-non-root: "true"
 vault.security.banzaicloud.io/run-as-user: "100"
 vault.security.banzaicloud.io/run-as-group: "1000"

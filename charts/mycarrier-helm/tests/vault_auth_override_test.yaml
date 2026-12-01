@@ -1,0 +1,51 @@
+suite: global.vault (bank-vaults auth override)
+templates:
+  - deployment.yaml
+set:
+  global: { appStack: test-stack, language: csharp }
+  environment.name: "dev"
+  applications.test-app-api.deploymentType: deployment
+  applications.test-app-api.isFrontend: false
+  applications.test-app-api.image.registry: "myregistry.example.com"
+  applications.test-app-api.image.repository: "mycarrier/test-app-api"
+  applications.test-app-api.image.tag: "1.0.0"
+  applications.test-app-api.ports.http: 8080
+tests:
+  - it: authenticates with azure, clusterauth and appcluster when global.vault is not set
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["vault.security.banzaicloud.io/vault-auth-method"]
+          value: azure
+      - equal:
+          path: spec.template.metadata.annotations["vault.security.banzaicloud.io/vault-path"]
+          value: clusterauth
+      - equal:
+          path: spec.template.metadata.annotations["vault.security.banzaicloud.io/vault-role"]
+          value: appcluster
+
+  - it: takes the auth method, path and role from global.vault
+    set:
+      global.vault.authMethod: jwt
+      global.vault.path: labsauth
+      global.vault.role: lab-dev
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["vault.security.banzaicloud.io/vault-auth-method"]
+          value: jwt
+      - equal:
+          path: spec.template.metadata.annotations["vault.security.banzaicloud.io/vault-path"]
+          value: labsauth
+      - equal:
+          path: spec.template.metadata.annotations["vault.security.banzaicloud.io/vault-role"]
+          value: lab-dev
+
+  - it: overrides only the keys that are set
+    set:
+      global.vault.role: lab-dev
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["vault.security.banzaicloud.io/vault-auth-method"]
+          value: azure
+      - equal:
+          path: spec.template.metadata.annotations["vault.security.banzaicloud.io/vault-role"]
+          value: lab-dev
