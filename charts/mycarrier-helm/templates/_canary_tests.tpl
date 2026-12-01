@@ -260,6 +260,13 @@ true
        application is the same as before. */ -}}
 {{- define "helm.canary.tests.jobSpec" -}}
 {{- $ctx := .context -}}
+{{- /* Scheduled test definitions (AQA-90, always v1) never run in the canary run: the request's escaping (its size
+       check names definitions) and its trigger version see only the others, as helm.canary.tests.request does. */ -}}
+{{- $split := dict -}}
+{{- include "helm.testtrigger.splitDefinitions" (dict "application" $ctx.application "appName" $ctx.appName "out" $split) -}}
+{{- $plainCtx := dict -}}
+{{- range $key, $value := $ctx }}{{ $_ := set $plainCtx $key $value }}{{ end -}}
+{{- $_ := set $plainCtx "application" $split.application -}}
 {{- $cfg := include "helm.canary.config" $ctx | fromJson -}}
 {{- $global := $ctx.Values.global | default dict -}}
 {{- $urlKey := ternary "dev_url" "url" (eq (toString (dig "argoEventsInstance" "" $global)) "argo-events-test") -}}
@@ -303,18 +310,13 @@ template:
         value: {{ include "helm.canary.tests.budgetSeconds" $ctx | quote }}
       - name: TESTS_REQUEST
         value: |-
-          {{- include "helm.testtrigger.commandSafeJson" (dict "json" (include "helm.canary.tests.request" (dict "context" $ctx "name" .name "target" .target "requestHeaders" .requestHeaders)) "application" $ctx.application "argoTemplate" true "encodeVaultInline" true) | nindent 10 }}
+          {{- include "helm.testtrigger.commandSafeJson" (dict "json" (include "helm.canary.tests.request" (dict "context" $ctx "name" .name "target" .target "requestHeaders" .requestHeaders)) "application" $split.application "argoTemplate" true "encodeVaultInline" true) | nindent 10 }}
       - name: TESTS_REMEDY
         value: {{ ternary "set global.strategy.canary.dark: false" "remove tests from global.strategy.canary.analysis.templates" (eq (toString .name) "tests-dark") | quote }}
       {{- /* AQA-109: only for v2, so a filters-only application renders as before; the script's default is v1. The
-             version comes from the definitions the request sends: scheduled ones (AQA-90, always v1) are left out, as
-             in helm.canary.tests.request, so a v2 application with a scheduled definition is not a v1/v2 mix here. */}}
-      {{- $split := dict }}
-      {{- include "helm.testtrigger.splitDefinitions" (dict "application" $ctx.application "appName" $ctx.appName "out" $split) }}
-      {{- $versionCtx := dict }}
-      {{- range $key, $value := $ctx }}{{ $_ := set $versionCtx $key $value }}{{ end }}
-      {{- $_ := set $versionCtx "application" $split.application }}
-      {{- if eq (include "helm.testtrigger.version" $versionCtx) "v2" }}
+             version comes from the definitions the request sends ($plainCtx), so a v2 application with a scheduled
+             definition is not a v1/v2 mix here. */}}
+      {{- if eq (include "helm.testtrigger.version" $plainCtx) "v2" }}
       - name: TESTS_TRIGGER_VERSION
         value: v2
       {{- end }}

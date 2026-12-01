@@ -374,8 +374,9 @@ testtrigger:
 - `targetEnvironment` has no `:` (TestEngine joins the loop's names with it).
 - `schedule` has the shape of five fields, a macro such as `@hourly`, or `@every <duration>`. The API server checks the
   field values when Argo CD applies the CronJob, so `99 * * * *` fails the sync, not the render.
-- A canary Rollout with the dark stage on (the default) or `tests` in its analysis needs a definition without
-  `schedule`: the `tests-dark` and `tests` templates run only those.
+- A canary Rollout with `tests` in its analysis, and the release's leader when the dark stage is on (the default),
+  needs a definition without `schedule`: the `tests` and `tests-dark` templates run only those. Followers run no
+  `tests-dark`.
 
 ### What the CronJob does
 
