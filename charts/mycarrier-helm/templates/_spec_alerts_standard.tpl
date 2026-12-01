@@ -71,7 +71,7 @@ noDataState and execErrState.
       "execErrState" ($rule.execErrState | default "KeepLast")
       "paused" (ternary $rule.paused .alerts.paused (hasKey $rule "paused"))
       "labels" $labels
-      "annotations" (merge (dict) ($rule.annotations | default dict) (dict "description" .description)) -}}
+      "annotations" (mergeOverwrite (dict "description" .description) ($rule.annotations | default dict)) -}}
 {{- include "helm.alerts.rule" $params -}}
 {{- end -}}
 
