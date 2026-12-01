@@ -190,7 +190,6 @@ tests:
     template: scheduledtriggertestengine.yaml
     set:
       applications:
-        web: null
         api:
           image: {registry: registry.example.com, repository: api, tag: "1"}
           ports: {http: 8080}
