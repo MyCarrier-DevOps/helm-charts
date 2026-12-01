@@ -583,7 +583,7 @@
                     "schedule": {
                       "type": "string",
                       "minLength": 1,
-                      "description": "Cron schedule (AQA-90). A definition with a schedule renders as its own CronJob <fullName>-<name> that asks TestEngine's v1 trigger for a loop run (RunKind loop, SlipStep none, no CorrelationId, ReleaseId = containerTag) on that schedule, and leaves the PostSync hook, the prod-tests ConfigMap and the canary tests. Needs enableV1 (not false), a DNS-label name and none of testEnvironmentTag, testTags or multiRun: true, or the render fails. serviceAddress is sent but not used."
+                      "description": "Cron schedule (AQA-90). A definition with a schedule renders as its own CronJob <fullName>-<name> that asks TestEngine's v1 trigger for a loop run (RunKind loop, SlipStep none, no CorrelationId, ReleaseId = containerTag) on that schedule, and leaves the PostSync hook, the prod-tests ConfigMap and the canary tests. Needs enableV1 (not false), testtrigger.apikey set to a vault: reference, a DNS-label name, a CronJob name no other application's scheduled definition has, and none of testEnvironmentTag, testTags or multiRun: true, or the render fails. Runs in the kube-controller-manager's time zone (no timeZone is set). serviceAddress is sent but not used."
                     },
                     "suspend": {
                       "type": "boolean",

@@ -283,7 +283,9 @@ plain ones). The PostSync hook, the prod-tests ConfigMap and the canary tests ru
 scheduled one becomes its own CronJob (scheduledtriggertestengine.yaml).
 A scheduled definition fails the render when (testtrigger.enableV1: false already fails every application, DEVOPS-629):
   - it sets testEnvironmentTag, testTags or multiRun: true (AQA-38's v2 keys): loop runs are v1-only (D19);
-  - its name is not a DNS label (it names the CronJob), or another scheduled definition has the same name.
+  - its name is not a DNS label (it names the CronJob), or another scheduled definition has the same name;
+  - testtrigger.apikey is unset or is not a vault: reference. The CronJob sends the key as it is (no shared-key
+    default, so no loop uses the shared key unless its author sets it), and a literal key would sit in the CronJob.
 */}}
 {{- define "helm.testtrigger.splitDefinitions" -}}
 {{- $appName := .appName }}
@@ -313,6 +315,9 @@ A scheduled definition fails the render when (testtrigger.enableV1: false alread
 {{- end }}
 {{- $application := .application }}
 {{- if $scheduled }}
+  {{- if not (hasPrefix "vault:" (toString (dig "testtrigger" "apikey" "" .application))) }}
+    {{- fail (printf "application '%s': its scheduled test definitions need testtrigger.apikey set to a vault: reference. A scheduled definition's CronJob sends the key as it is, so without one every tick is refused with 401, and a literal key would sit in the CronJob. Set applications.%s.testtrigger.apikey to vault:DevOps/data/testengine/api#encoded_header (the shared key) or to your own vault: reference." $appName $appName) }}
+  {{- end }}
   {{- $application = deepCopy .application }}
   {{- $_ := set $application.testtrigger "testdefinitions" $plain }}
 {{- end }}
@@ -338,17 +343,20 @@ trigger's context: the application context whose application holds only the sche
 the loop request (helm.testtrigger.v1request). It posts the one loop test to TestEngine's v1 trigger and, unlike the
 PostSync hook (which always exits 0 so Argo CD does not retry the sync), it fails the Job on anything but a started
 run, so a missed tick shows as a failed Job: 200 and the lease 409 (helm.testtrigger.loopLeaseDetail) exit 0; any
-other status, other 409s included, or no answer exits 1. It prints the answer body and status, never the key or the URL. The body goes through
-helm.testtrigger.commandSafeJson like the hook's.
+other status, other 409s included, or no answer exits 1. It prints the answer body and status, never the key (curl
+names the TestEngine host when it cannot connect). The body goes through helm.testtrigger.commandSafeJson like the
+hook's, and is assigned to payload outside any $(...): kubelet reads $(...) up to its first ) as one variable name and
+leaves that span as it is, so a $$ inside it would reach TestEngine doubled (as in helm.testtrigger.v2curls).
 */}}
 {{- define "helm.testtrigger.scheduledScript" -}}
 set -u
 lease={{ include "helm.testtrigger.loopLeaseDetail" . | squote }}
+payload='{{ include "helm.testtrigger.commandSafeJson" (dict "json" (include "helm.testtrigger.v1request" .) "application" .application "argoTemplate" false) }}'
 out=$(curl -sS --max-time 60 -w '\nHTTP_STATUS:%{http_code}' \
 -X POST \
 -H "Content-Type: application/json" \
 -H "Authorization: $TESTENGINE_APIKEY" \
--d '{{ include "helm.testtrigger.commandSafeJson" (dict "json" (include "helm.testtrigger.v1request" .) "application" .application "argoTemplate" false) }}' "$TESTENGINEHOOK_URL") || {
+-d "$payload" "$TESTENGINEHOOK_URL") || {
   rc=$?
   echo "ERROR: TestEngine trigger failed (curl exit $rc): this tick started no run" >&2
   exit 1

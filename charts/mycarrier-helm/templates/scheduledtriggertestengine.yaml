@@ -5,6 +5,9 @@
        no CorrelationId, EnvironmentName = targetEnvironment (default: the namespace), ReleaseId = containerTag.
        The checks on scheduled definitions are in helm.testtrigger.splitDefinitions. */ -}}
 {{- $globalCtx := dict -}}
+{{- /* CronJob names already rendered, across applications: <fullName>-<name> of applications "a" (definition "b-x")
+       and "a-b" (definition "x") is the same name, and the second CronJob would replace the first. */ -}}
+{{- $cronJobs := dict -}}
 {{- range $appName, $appValues := .Values.applications }}
 {{- if $appValues.testtrigger }}
 {{- $split := dict }}
@@ -20,6 +23,10 @@
 {{- if gt (len $name) 52 }}
 {{- $name = printf "%s-%s" ($name | trunc 43 | trimSuffix "-") (sha256sum $name | trunc 8) }}
 {{- end }}
+{{- with get $cronJobs $name }}
+{{- fail (printf "application '%s': scheduled test definition '%s' names its CronJob %s, the name of the CronJob of %s. Rename one of the two definitions." $appName (toString $definition.name) $name .) }}
+{{- end }}
+{{- $_ := set $cronJobs $name (printf "application '%s', scheduled test definition '%s'" $appName (toString $definition.name)) }}
 {{- $application := deepCopy $appValues }}
 {{- $_ := set $application.testtrigger "testdefinitions" (list $definition) }}
 {{- $run := dict "runKind" "loop" "slipStep" "none" "omitCorrelationId" true "environmentName" ($definition.targetEnvironment | default $namespace) "releaseId" (toString $definition.containerTag) }}
@@ -30,6 +37,11 @@ kind: CronJob
 metadata:
   name: {{ $name }}
   namespace: {{ $namespace }}
+  annotations:
+    {{- /* kube-linter, chart-renderer's render check, wants a liveness probe on every container. chart-renderer ignores the
+           PostSync hook's file by name, not this one, and refuses the render of a CronJob without this mark
+           (as cronjob.yaml's entries carry; .github/scripts/test_scheduled_trigger_kubelinter.sh). */}}
+    ignore-check.kube-linter.io/no-liveness-probe: "the container runs to completion as a Job; there is nothing to probe"
   labels:
     {{ include "helm.labels.dependencies" $appContext | indent 4 | trim }}
     {{ include "helm.labels.standard" $appContext | indent 4 | trim }}

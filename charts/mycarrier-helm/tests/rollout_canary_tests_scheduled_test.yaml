@@ -1,0 +1,84 @@
+suite: Rollout canary tests AnalysisTemplate with scheduled test definitions (AQA-90)
+# A scheduled test definition (a schedule set) runs on its own CronJob (scheduledtriggertestengine.yaml) and never in
+# the canary analysis: helm.canary.tests.request and the no-definitions gate (helm.canary.tests.ownTemplate) take only
+# the definitions without schedule (helm.testtrigger.splitDefinitions). Were a loop definition sent in TESTS_REQUEST, its
+# filters would run inside the canary analysis and could fail the AnalysisRun and abort the Rollout.
+templates:
+  - analysistemplate.yaml
+  - rollout.yaml
+  - triggertestengine.yaml
+values:
+  - values/dark-off.yaml
+  - values/compare-off.yaml
+set: &prod
+  global:
+    appStack: mycarrier
+    language: csharp
+    deploymentStrategy: canary
+    correlationId: 62a354da-6833-4bf7-8f6d-689970865996
+    gitbranch: main
+    strategy:
+      canary:
+        analysis:
+          templates: [tests]
+  environment:
+    name: prod
+  alerts:
+    serviceName: MyCarrier
+  applications:
+    api:
+      deploymentType: rollout
+      image:
+        registry: registry.example.com
+        repository: api
+        tag: "1.0.0"
+      ports:
+        http: 8080
+      testtrigger:
+        apikey: vault:DevOps/data/testengine/api#encoded_header
+        testdefinitions:
+          - name: apitests
+            containerImage: testing/mycarrier/api/tests
+            containerTag: 1.0.0
+            secretId: vault:QA/data/app_auth#SecretId
+            filters: [TestCategory=CoreAPI]
+          - name: looptest-prod
+            schedule: "*/5 * * * *"
+            targetEnvironment: prodactive
+            containerImage: testing/mycarrier/api/constantloop
+            containerTag: 1.0.1
+            secretId: vault:QA/data/app_auth#SecretId
+            filters: [TestCategory=LoopUITest]
+tests:
+  - it: sends only the definitions without schedule in the canary tests request
+    template: analysistemplate.yaml
+    documentSelector:
+      path: metadata.name
+      value: prod-mycarrier-api-tests
+    asserts:
+      - isKind:
+          of: AnalysisTemplate
+      - equal:
+          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].env[3].name
+          value: TESTS_REQUEST
+      - matchRegex:
+          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].env[3].value
+          pattern: apitests
+      - notMatchRegex:
+          path: spec.metrics[0].provider.job.spec.template.spec.containers[0].env[3].value
+          pattern: looptest-prod|constantloop|LoopUITest
+
+  - it: fails a canary app whose only test definitions are scheduled, with the existing no-definitions message
+    template: rollout.yaml
+    set:
+      applications.api.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          containerImage: testing/mycarrier/api/constantloop
+          containerTag: 1.0.1
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "application 'api': its canary analysis runs the chart's tests AnalysisTemplate .* and it has none\\."

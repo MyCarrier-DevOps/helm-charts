@@ -207,8 +207,10 @@ jobs:
       # chart-renderer lints every rendered mycarrier-helm package with kube-linter. A Rollout app's Services and prod
       # HPA must pass its dangling checks, and a Service that selects no workload must still fail them (DEVOPS-534).
       # A stack that deploys the in-cluster MongoDB must pass too, and a workload that reads another Secret must still
-      # fail the env checks. The binary is the version chart-renderer runs, checked against the release asset's sha256.
-      - name: kube-linter on a Rollout app and on the in-cluster MongoDB
+      # fail the env checks. A scheduled test definition's CronJob (AQA-90) must pass as well: chart-renderer ignores
+      # only the PostSync hook's file by name. The binary is the version chart-renderer runs, checked against the release
+      # asset's sha256.
+      - name: kube-linter on a Rollout app, the in-cluster MongoDB and a scheduled test definition
         if: ${{ matrix.chart == 'charts/mycarrier-helm' }}
         run: |
           curl --retry 3 --retry-all-errors -fsSLo "$RUNNER_TEMP/kube-linter.tar.gz" \
@@ -217,6 +219,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/kube-linter.tar.gz" -C "$RUNNER_TEMP" kube-linter
           KUBE_LINTER="$RUNNER_TEMP/kube-linter" bash .github/scripts/test_rollout_services_kubelinter.sh
           KUBE_LINTER="$RUNNER_TEMP/kube-linter" bash .github/scripts/test_mongodb_kubelinter.sh
+          KUBE_LINTER="$RUNNER_TEMP/kube-linter" bash .github/scripts/test_scheduled_trigger_kubelinter.sh
 
       - name: Publish Test Results
         uses: EnricoMi/publish-unit-test-result-action@v2

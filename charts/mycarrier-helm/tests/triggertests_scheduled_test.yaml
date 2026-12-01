@@ -158,6 +158,56 @@ tests:
       - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
           pattern: exit 1\n$
+      # The body is assigned outside $(...): kubelet leaves a $(...) span as it is, so a $$ inside it would arrive doubled.
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: (?m)^payload='\{
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: -d "\$payload" "\$TESTENGINEHOOK_URL"\)
+      # chart-renderer's kube-linter ignores only the hook's file by name (.github/scripts/test_scheduled_trigger_kubelinter.sh).
+      - equal:
+          path: metadata.annotations["ignore-check.kube-linter.io/no-liveness-probe"]
+          value: the container runs to completion as a Job; there is nothing to probe
+
+  - it: fails the render for scheduled definitions without testtrigger.apikey
+    set:
+      applications.web.testtrigger.apikey: ""
+    asserts:
+      - template: triggertestengine.yaml
+        failedTemplate:
+          errorPattern: "application 'web': its scheduled test definitions need testtrigger.apikey set to a vault: reference\\."
+
+  - it: fails the render for scheduled definitions with a literal testtrigger.apikey
+    set:
+      applications.web.testtrigger.apikey: Bearer literal-key
+    asserts:
+      - template: triggertestengine.yaml
+        failedTemplate:
+          errorPattern: "application 'web': its scheduled test definitions need testtrigger.apikey set to a vault: reference\\."
+
+  - it: fails the render when two applications' scheduled definitions give one CronJob name
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications:
+        web: null
+        api:
+          image: {registry: registry.example.com, repository: api, tag: "1"}
+          ports: {http: 8080}
+          testtrigger:
+            apikey: vault:DevOps/data/testengine/api#encoded_header
+            testdefinitions:
+              - {name: worker-loop, schedule: "*/5 * * * *", containerImage: t/a, containerTag: "1", secretId: "vault:QA/data/app_auth#SecretId", filters: [A]}
+        api-worker:
+          image: {registry: registry.example.com, repository: api-worker, tag: "1"}
+          ports: {http: 8080}
+          testtrigger:
+            apikey: vault:DevOps/data/testengine/api#encoded_header
+            testdefinitions:
+              - {name: loop, schedule: "*/5 * * * *", containerImage: t/b, containerTag: "1", secretId: "vault:QA/data/app_auth#SecretId", filters: [B]}
+    asserts:
+      - failedTemplate:
+          errorPattern: "application 'api-worker': scheduled test definition 'loop' names its CronJob mycarrier-frontend-api-worker-loop, the name of the CronJob of application 'api', scheduled test definition 'worker-loop'\\."
 
   - it: takes suspend from the definition
     template: scheduledtriggertestengine.yaml

@@ -40,9 +40,11 @@ applications:
           containerImage: testing/mycarrier/frontend/constantloop
           containerTag: 26.46.41549d4
           secretId: vault:QA/data/app_auth#SecretId
-          filters: [TestCategory=LoopUITest]
-          env: {GREETING: "it's $HOME"}
+          filters: ["(TestCategory=LoopUITest|TestCategory=$Smoke)"]
+          env: {GREETING: "it's $HOME", TRICKY: "a$1(b)$2", REF: "$(TESTENGINE_APIKEY)"}
 """
+# The container env the Job sets, which kubelet's $(VAR) expansion can see (helm.specs.testenginehook).
+JOB_ENV = ("TESTENGINE_APIKEY", "TESTENGINEHOOK_URL")
 KEY = "Bearer dGVzdC1rZXk="
 
 
@@ -53,8 +55,37 @@ def lease_detail():
     return m.group(1)
 
 
+def kubelet_expand(text, defined):
+    """Kubelet's expansion of a container's command and args (Kubernetes third_party/forked/golang/expansion Expand):
+    $$ becomes $; $(NAME) up to the first ) is one reference, replaced by the variable when NAME is a variable of the
+    container and left as written (any $$ inside it included) when not; a $( with no ) after it stays as written."""
+    out, i = [], 0
+    while i < len(text):
+        if text[i] != "$" or i + 1 == len(text):
+            out.append(text[i])
+            i += 1
+            continue
+        nxt = text[i + 1]
+        if nxt == "$":
+            out.append("$")
+            i += 2
+        elif nxt == "(":
+            close = text.find(")", i + 2)
+            if close < 0:
+                out.append("$(")
+                i += 2
+                continue
+            name = text[i + 2:close]
+            out.append(defined[name] if name in defined else "$(" + name + ")")
+            i = close + 1
+        else:
+            out.append("$" + nxt)
+            i += 2
+    return "".join(out)
+
+
 def render_script():
-    """The Job's script as the container runs it: kubelet turns $$ back into $ (no $(VAR) in it names a variable)."""
+    """The Job's script as the container runs it, after kubelet's expansion (kubelet_expand)."""
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
         f.write(VALUES)
     try:
@@ -73,7 +104,7 @@ def render_script():
         body.append(line[indent:])
     script = "\n".join(body).rstrip("\n") + "\n"
     assert script.startswith("set -u\n") and script.endswith("exit 1\n"), "script not found"
-    return script.replace("$$", "$")
+    return script
 
 
 class Stub(http.server.BaseHTTPRequestHandler):
@@ -112,8 +143,11 @@ class ScheduledTriggerScript(unittest.TestCase):
 
     def run_script(self, answer=(200, {}), url=None):
         Stub.answer, Stub.posts = answer, []
-        env = dict(os.environ, TESTENGINE_APIKEY=KEY, TESTENGINEHOOK_URL=url or self.url)
-        p = subprocess.run(["sh", "-c", self.script], env=env, capture_output=True, text=True, timeout=90)
+        job_env = {"TESTENGINE_APIKEY": KEY, "TESTENGINEHOOK_URL": url or self.url}
+        assert set(job_env) == set(JOB_ENV)
+        script = kubelet_expand(self.script, job_env)
+        env = dict(os.environ, **job_env)
+        p = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, timeout=90)
         self.assertNotIn(KEY, p.stdout + p.stderr)
         return p
 
@@ -128,7 +162,10 @@ class ScheduledTriggerScript(unittest.TestCase):
         self.assertEqual((env["RunKind"], env["SlipStep"], env["EnvironmentName"], env["ReleaseId"]),
                          ("loop", "none", "prodactive", "26.46.41549d4"))
         self.assertNotIn("CorrelationId", env)
-        self.assertEqual(env["EnvVars"], {"GREETING": "it's $HOME"})  # the shell and kubelet escapes undone
+        # The shell and kubelet escapes undone: every $ arrives once, before and after a ")", and a $(VAR) naming a
+        # variable of the Job arrives as written, never expanded into the key.
+        self.assertEqual(env["EnvVars"], {"GREETING": "it's $HOME", "TRICKY": "a$1(b)$2", "REF": "$(TESTENGINE_APIKEY)"})
+        self.assertEqual(test["TestFilters"], ["(TestCategory=LoopUITest|TestCategory=$Smoke)"])
 
     def test_lease_409_exits_0(self):
         detail = "The %s for this loop is held by the previous run" % self.lease.capitalize()
