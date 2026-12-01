@@ -593,8 +593,9 @@
                     },
                     "targetEnvironment": {
                       "type": "string",
-                      "pattern": "^[^:]+$",
-                      "description": "EnvironmentName of a scheduled definition's loop run, the environment its tests run against (for example prodactive); defaults to the namespace. Ignored without schedule. No ':' (TestEngine refuses it in a loop's names, because its lease key joins them with ':')."
+                      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                      "maxLength": 63,
+                      "description": "EnvironmentName of a scheduled definition's loop run, the environment its tests run against (for example prodactive); defaults to the namespace. Ignored without schedule. A namespace name (lowercase letters, digits and '-'; so no ':', which TestEngine's lease key joins the names with): TestEngine runs the loop in the cluster its prefix names (prod, data, or the non-production one) and in the namespace it names. Not allowed in a feature environment, and a target in another cluster than the release's must be on the chart's allow-list (prodactive)."
                     },
                     "additionalEnvVars": {
                       "type": "string",

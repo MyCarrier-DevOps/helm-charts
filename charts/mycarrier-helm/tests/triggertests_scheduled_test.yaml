@@ -679,7 +679,8 @@ tests:
           value: labsauth
 
   - it: fails the render for a schedule that fires every minute
-    template: scheduledtriggertestengine.yaml
+    # splitDefinitions holds the check, and triggertestengine.yaml calls it first.
+    template: triggertestengine.yaml
     set:
       applications.web.testtrigger.testdefinitions:
         - name: looptest-prod
@@ -693,7 +694,8 @@ tests:
           errorPattern: "scheduled test definition 'looptest-prod': schedule '.{9}' starts a loop run more often than every 5 minutes"
 
   - it: fails the render for an @every schedule under 5 minutes
-    template: scheduledtriggertestengine.yaml
+    # splitDefinitions holds the check, and triggertestengine.yaml calls it first.
+    template: triggertestengine.yaml
     set:
       applications.web.testtrigger.testdefinitions:
         - name: looptest-prod
@@ -725,3 +727,86 @@ tests:
           value:
             type: Localhost
             localhostProfile: profiles/curl.json
+
+  # targetEnvironment picks the cluster and namespace TestEngine runs the loop in (the Worker reads the prefix: prod,
+  # data, or the non-production cluster). A feature environment may not set it, and another cluster than the
+  # release's needs the chart's allow-list.
+  - it: fails the render for a scheduled definition with targetEnvironment in a feature environment
+    template: scheduledtriggertestengine.yaml
+    release:
+      namespace: feature14
+    set:
+      environment.name: feature14
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "scheduled test definition 'looptest-prod' sets targetEnvironment 'prodactive' in the feature environment feature14"
+
+  - it: runs a feature environment's loop against its own namespace when it sets no targetEnvironment
+    template: scheduledtriggertestengine.yaml
+    release:
+      namespace: feature14
+    set:
+      environment.name: feature14
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest
+          schedule: "*/5 * * * *"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: '"EnvironmentName": "feature14"'
+
+  - it: fails the render for a targetEnvironment in another cluster that is not on the allow-list
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodpassive
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "sets targetEnvironment 'prodpassive', which runs its loop in the prod cluster, and the release's namespace uat is in the other cluster"
+
+  - it: fails the render for a targetEnvironment in the data cluster from uat
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: data-x
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "sets targetEnvironment 'data-x', which runs its loop in the data cluster"
+
+  - it: fails the render for a targetEnvironment that is not a namespace name
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: ProdActive
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "targetEnvironment.*does not match pattern"

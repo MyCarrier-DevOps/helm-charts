@@ -335,6 +335,25 @@ A scheduled definition fails the render when (testtrigger.enableV1: false alread
 {{- end }}
 
 {{/*
+helm.testtrigger.clusterClass: the cluster TestEngine's Worker runs a run of the given EnvironmentName in, from its
+lowercased prefix (MC.TestEngine TestEngine.Worker/pkg/worker/process.go): "prod" (production), "data" (data) or
+"other" (the cluster of the non-production environments).
+*/}}
+{{- define "helm.testtrigger.clusterClass" -}}
+{{- $name := lower (toString .) }}
+{{- if hasPrefix "prod" $name }}prod{{ else if hasPrefix "data" $name }}data{{ else }}other{{ end }}
+{{- end }}
+
+{{/*
+helm.testtrigger.loopTargetAllowList: the targetEnvironment values a scheduled definition may name in another cluster
+than its release's (a JSON list). prodactive is the production environment loops test from uat. A new entry is a chart
+change, so it is reviewed.
+*/}}
+{{- define "helm.testtrigger.loopTargetAllowList" -}}
+["prodactive"]
+{{- end }}
+
+{{/*
 helm.testtrigger.scheduleTooFrequent: "true" when a scheduled definition's schedule fires more often than every 5
 minutes. Takes the schedule string. It reads the forms the API server accepts:
   - @every <duration>: the duration (Go units h, m, s, ms, us, µs, ns, summed) is under 300 seconds;

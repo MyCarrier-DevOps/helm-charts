@@ -375,7 +375,11 @@ testtrigger:
   (its ticks get the lease `409` and exit 0). The render cannot see another release with the same stack, environment
   and name, so keep those unique across releases too.
 - v1 only: no `testEnvironmentTag`, `testTags` or `multiRun: true`.
-- `targetEnvironment` has no `:` (TestEngine joins the loop's names with it).
+- `targetEnvironment` is a namespace name (lowercase letters, digits and `-`). It picks where the loop runs:
+  TestEngine's Worker takes the cluster from its prefix (`prod`, `data`, or the non-production cluster) and the
+  namespace from the name. A feature environment may not set it (its values are copied per branch, so each copy would
+  start its own loop with its branch's image), and a target in another cluster than the release's must be on the
+  chart's allow-list, `prodactive` (the production environment loops test from uat).
 - `schedule` has the shape of five fields, a macro such as `@hourly`, or `@every <duration>`. The API server checks the
   field values when Argo CD applies the CronJob, so `99 * * * *` fails the sync, not the render.
 - `schedule` fires at most every 5 minutes: an every-minute minute field (`*`, a step under 5, a range without a

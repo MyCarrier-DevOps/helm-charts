@@ -33,6 +33,20 @@
 {{- end }}
 {{- $_ := set $cronJobs $name (printf "application '%s', scheduled test definition '%s'" $appName (toString $definition.name)) }}
 {{- $environmentName := $definition.targetEnvironment | default $namespace }}
+{{- /* targetEnvironment picks where the loop runs: TestEngine's Worker takes the cluster from the EnvironmentName's
+       prefix (prod: production, data: data) and the lowercased name as the namespace. So a feature environment (whose
+       values are copies of another environment's, one per branch) may not set it, and a target in another cluster than
+       the release's needs to be on the allow-list (helm.testtrigger.loopTargetAllowList). */}}
+{{- with $definition.targetEnvironment }}
+{{- $where := printf "application '%s': scheduled test definition '%s'" $appName (toString $definition.name) }}
+{{- if hasPrefix "feature" (toString $.Values.environment.name) }}
+{{- fail (printf "%s sets targetEnvironment '%s' in the feature environment %s. A feature environment's values are copied per branch, so each copy would start its own loop, with its branch's test image, against that environment. Remove targetEnvironment in feature environments (the loop then runs against the feature namespace), or remove schedule." $where (toString .) (toString $.Values.environment.name)) }}
+{{- end }}
+{{- $targetClass := include "helm.testtrigger.clusterClass" (toString .) }}
+{{- if and (ne $targetClass (include "helm.testtrigger.clusterClass" $namespace)) (not (has (lower (toString .)) (include "helm.testtrigger.loopTargetAllowList" . | fromJsonArray))) }}
+{{- fail (printf "%s sets targetEnvironment '%s', which runs its loop in the %s cluster, and the release's namespace %s is in the %s cluster. A loop runs in another cluster only for a target on the chart's allow-list (%s). Use one of those, or a target in the release's own cluster." $where (toString .) $targetClass $namespace (include "helm.testtrigger.clusterClass" $namespace) (include "helm.testtrigger.loopTargetAllowList" . | fromJsonArray | join ", ")) }}
+{{- end }}
+{{- end }}
 {{- $lease := printf "%s:%s:%s" (toString $.Values.global.appStack) (toString $environmentName) (toString $definition.name) }}
 {{- with get $leases $lease }}
 {{- fail (printf "application '%s': scheduled test definition '%s' would share TestEngine's loop lease %s with %s: both send the same StackName, EnvironmentName and TestName. While one loop runs, the other's ticks are refused with 409 loop_lease_held and exit 0, so its loop never runs. Rename one of the two definitions, or give them different targetEnvironment values." $appName (toString $definition.name) $lease .) }}
