@@ -533,3 +533,32 @@ tests:
       - notMatchRegex:
           path: data["request.json"]
           pattern: looptest-prod
+
+  - it: renders only the CronJob, with the application's own vault key, on a prod canary Rollout whose definitions are all scheduled
+    release:
+      namespace: prod
+    set:
+      global.deploymentStrategy: canary
+      # The dark stage (on by default) runs tests-dark, which needs a definition without schedule.
+      global.strategy.canary.dark: false
+      environment.name: prod
+      applications.web.deploymentType: rollout
+      applications.web.testtrigger.apikey: vault:QA/data/own_testengine#key
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - template: triggertestengine.yaml
+        hasDocuments:
+          count: 0
+      - template: scheduledtriggertestengine.yaml
+        hasDocuments:
+          count: 1
+      - template: scheduledtriggertestengine.yaml
+        isKind:
+          of: CronJob
