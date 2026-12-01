@@ -27,6 +27,15 @@ tests:
           path: spec.statefulSet.spec.template.spec.containers[0].image
           value: harbor.mycarrier.tech/quay-proxy/mongodb/mongodb-community-server:8.0.34-ubi8
 
+  - it: pulls the server image from dependencyDeployments.mongodb.image.repository when set
+    set:
+      dependencyDeployments.mongodb.image.repository: quay.io/mongodb/mongodb-community-server
+    documentSelector: {path: kind, value: MongoDBCommunity}
+    asserts:
+      - equal:
+          path: spec.statefulSet.spec.template.spec.containers[0].image
+          value: quay.io/mongodb/mongodb-community-server:8.0.34-ubi8
+
   - it: follows the stack's MongoDB version in the image tag
     set:
       dependencyDeployments.mongodb.version: "8.0.35"

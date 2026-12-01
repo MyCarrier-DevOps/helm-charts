@@ -11,6 +11,51 @@
           "type": "string",
           "description": "The application stack name, used for naming resources and grouping applications"
         },
+        "vault": {
+          "type": "object",
+          "description": "Overrides of the bank-vaults Vault auth annotations (vault-auth-method, vault-path, vault-role) on every pod. For a cluster that does not authenticate with azure at clusterauth as appcluster; labs uses jwt at labsauth. A key left empty keeps its default.",
+          "additionalProperties": false,
+          "properties": {
+            "authMethod": {
+              "type": "string",
+              "default": "",
+              "description": "Vault auth method. Empty keeps azure."
+            },
+            "path": {
+              "type": "string",
+              "default": "",
+              "description": "Vault auth mount path. Empty keeps clusterauth."
+            },
+            "role": {
+              "type": "string",
+              "default": "",
+              "description": "Vault role. Empty keeps appcluster."
+            }
+          }
+        },
+        "projectedToken": {
+          "type": "object",
+          "description": "Opt-in projected service-account token, mounted read-only in every application container of a workload, job, cronjob or statefulset (volume labs-projected-token), for application code that exchanges it with an external service. Nothing renders while audience is empty.",
+          "additionalProperties": false,
+          "properties": {
+            "audience": {
+              "type": "string",
+              "default": "",
+              "description": "Audience of the token. Empty adds no token."
+            },
+            "mountPath": {
+              "type": "string",
+              "default": "/var/run/secrets/labs/token",
+              "description": "Directory the token is mounted at; the token is the file token in it."
+            },
+            "expirationSeconds": {
+              "type": "integer",
+              "minimum": 600,
+              "default": 3600,
+              "description": "Lifetime of the token in seconds, at least 600 (the Kubernetes minimum). The kubelet refreshes the token before it expires."
+            }
+          }
+        },
         "strategy": {
           "type": "object",
           "description": "Release-wide rollout strategy settings.",
@@ -24,7 +69,7 @@
                   "type": "string",
                   "enum": ["standard", "fast", "manual"],
                   "default": "standard",
-                  "description": "Step ladder. standard: 10, 25 and 50 with a 5m pause after each, then 100. fast: 25, then 100. manual: 10, then a pause until resumed, then 100. An analysis step follows each weight and runs health (unless analysis.health.enabled is false) and the extra analysis.templates."
+                  "description": "Step ladder. standard: 10, 25 and 50 with a pause after each (5m, or pauses.w<weight>), then 100. fast: 25, then 100. manual: 10, then a pause until resumed, then 100. An analysis step follows each weight and runs health (unless analysis.health.enabled is false) and the extra analysis.templates."
                 },
                 "stepsOutsideProd": {
                   "type": "boolean",
@@ -36,6 +81,16 @@
                   "pattern": "^[0-9]+(s|m|h)$",
                   "default": "40m",
                   "description": "How long the release's rollout-watch allows for the manual preset's pause (Tech Spec D22): it counts as this duration in the canary budget (mycarrier.tech/canaryBudgetSeconds). The pause itself has no time limit. With the manual preset, zero fails the render. Ignored by the standard and fast presets and by an explicit steps list. The default 40m is the largest whole 5 minutes that keeps the manual preset's leader budget, with the dark stage, at or below 5700 s (5583 s; DEVOPS-326)."
+                },
+                "pauses": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "The standard preset's pause after each weight (DEVOPS-603); a key that is not set keeps 5m. Each pause is at least 1m and the three add up to at least 10m, or the render fails: alerts and compare run as background analysis from the first weight until promotion and need that long to measure the canary. The pauses count in the canary budget (mycarrier.tech/canaryBudgetSeconds), so its 5700 s limit caps their sum (1257 s, about 21 minutes, with the other defaults). Only the standard preset reads it: fast, manual and an explicit steps list ignore it, as fast and manual ignore manualTimeout. For a hotfix, press Promote-Full on every Rollout of the release in the Argo Rollouts dashboard, or set preset fast with dark false (pauses can stay) and put those back afterwards. New after 4.7.33.",
+                  "properties": {
+                    "w10": { "type": "string", "pattern": "^[0-9]+(s|m|h)$", "default": "5m", "description": "Pause after the 10% weight's analysis step, before the w10 barrier." },
+                    "w25": { "type": "string", "pattern": "^[0-9]+(s|m|h)$", "default": "5m", "description": "Pause after the 25% weight's analysis step, before the w25 barrier." },
+                    "w50": { "type": "string", "pattern": "^[0-9]+(s|m|h)$", "default": "5m", "description": "Pause after the 50% weight's analysis step, before the w50 barrier." }
+                  }
                 },
                 "steps": {
                   "type": "array",
@@ -408,7 +463,7 @@
           },
           "testtrigger": {
             "type": "object",
-            "description": "Configuration for automated test jobs: an Argo CD PostSync hook Job (<fullName>-trigger) that calls TestEngine after each sync. A Rollout in prod (deploymentType rollout, not migratingToRollouts) gets no hook (Tech Spec D7) only when the repository's deployment-strategy property (global.deploymentStrategy) is canary; with any other value it keeps the hook. Without the hook, with enableV1 (the default) the chart renders the ConfigMap <fullName>-prod-tests (key request.json, the hook's v1 request) and the release's rollout-watch posts it after promotion (DEVOPS-319); with enableV1: false the render fails, because nothing would start its prod tests.",
+            "description": "Configuration for automated test jobs: an Argo CD PostSync hook Job (<fullName>-trigger) that calls TestEngine after each sync. A Rollout in prod (deploymentType rollout, not migratingToRollouts) gets no hook (Tech Spec D7) only when the repository's deployment-strategy property (global.deploymentStrategy) is canary; with any other value it keeps the hook. Without the hook, the chart renders the ConfigMap <fullName>-prod-tests (key request.json, the hook's v1 request; testEnvironmentTag there fails the render until rollout-watch posts v2 requests, DEVOPS-613) and the release's rollout-watch posts it after promotion (DEVOPS-319).",
             "properties": {
               "ttlSecondsAfterFinished": {
                 "type": "string",
@@ -462,8 +517,8 @@
                 }
               },
               "enableV1": {
-                "type": "boolean",
-                "description": "When true, all test definitions are bundled into a single curl POST with a {\"Tests\":[...]} payload sent to the v1 endpoint. When false, each test definition generates a separate curl call to the legacy endpoint, which is retired; true is the default. A Rollout in prod whose repository's deployment-strategy property (global.deploymentStrategy) is canary needs true for its prod tests to run: rollout-watch posts only v1 requests, and the chart renders no hook for it; the render fails with false.",
+                "type": ["boolean", "null"],
+                "description": "Optional; unset or null means true, the default and the only value that renders: all test definitions are bundled into a single curl POST with a {\"Tests\":[...]} payload sent to TestEngine's v1 trigger (or its v2 trigger for test definitions with testEnvironmentTag). false fails the render for every application (DEVOPS-629): it selected one call per test definition to TestEngine's legacy POST /trigger, which is removed (DEVOPS-623). Remove the key or set it to true.",
                 "default": true
               },
               "env": {
@@ -504,6 +559,23 @@
                       },
                       "default": []
                     },
+                    "testEnvironmentTag": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "AQA-38: the test environment tag (a TestCategory in the test code) of the tests to run, sent to TestEngine's v2 trigger (/v2/trigger) in place of filters; they run in one Job, reported under Stage = the tag. Letters, digits, '_', '.' and '-' only, at most 100 characters, with at least one letter or digit. Set either filters or testEnvironmentTag, not both; every test definition of an application uses the same trigger, and a tag needs testtrigger.enableV1: true. The render checks these rules. See TestTriggersGuide.md."
+                    },
+                    "testTags": {
+                      "type": "array",
+                      "description": "AQA-38: optional, with testEnvironmentTag only: narrows the run to tests that carry the tag and every listed tag. At most 10 entries, each with the characters and length of testEnvironmentTag.",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "multiRun": {
+                      "type": "boolean",
+                      "description": "AQA-38: optional, with testEnvironmentTag only: asks TestEngine to pack the tag's tests into several Jobs. TestEngine packs them only while GET /v1/capabilities reports multi_run_enabled true (its MULTI_RUN_ENABLED switch, off by default); otherwise the run is one Job, and the hook logs a WARN line.",
+                      "default": false
+                    },
                     "serviceAddress": {
                       "type": "string",
                       "description": "Optional service address for the test to target"
@@ -520,7 +592,8 @@
                     },
                     "targetEnvironment": {
                       "type": "string",
-                      "description": "EnvironmentName of a scheduled definition's loop run, the environment its tests run against (for example prodactive); defaults to the namespace. Ignored without schedule."
+                      "pattern": "^[^:]+$",
+                      "description": "EnvironmentName of a scheduled definition's loop run, the environment its tests run against (for example prodactive); defaults to the namespace. Ignored without schedule. No ':' (TestEngine refuses it in a loop's names, because its lease key joins them with ':')."
                     },
                     "additionalEnvVars": {
                       "type": "string",
@@ -2594,6 +2667,13 @@
               "items": {
                 "type": "string"
               }
+            },
+            "excludedServices": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           }
         },
@@ -2994,7 +3074,7 @@
     },
     "dependencyDeployments": {
       "type": "object",
-      "description": "Dependencies deployed in-cluster alongside the stack, for internal tools. Product applications use the shared services (global.dependencies).",
+      "description": "Dependencies deployed in-cluster alongside the stack, for internal tools and for labs POCs. Other product applications use the shared services (global.dependencies).",
       "additionalProperties": false,
       "properties": {
         "mongodb": {
@@ -3011,6 +3091,17 @@
               "type": "integer",
               "minimum": 1,
               "description": "Replica set members. Defaults to 3 in production and 1 elsewhere."
+            },
+            "image": {
+              "type": "object",
+              "description": "The MongoDB server image. For a cluster that cannot pull through the Harbor proxy (labs).",
+              "additionalProperties": false,
+              "properties": {
+                "repository": {
+                  "type": "string",
+                  "description": "Repository of the server image, which is pulled as <repository>:<version>-ubi8. Empty keeps the Harbor proxy default, harbor.mycarrier.tech/quay-proxy/mongodb/mongodb-community-server. Set quay.io/mongodb/mongodb-community-server to pull from Quay directly."
+                }
+              }
             },
             "version": {
               "type": "string",

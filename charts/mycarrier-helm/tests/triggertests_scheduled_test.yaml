@@ -276,13 +276,13 @@ tests:
           path: metadata.name
           pattern: ^mycarrier-frontend-web-looptest-prod-with-a-[0-9a-f]{8}$
 
-  - it: fails the render for a scheduled definition with enableV1 false
+  - it: fails the render for an application with scheduled definitions and enableV1 false (DEVOPS-629's rule)
     set:
       applications.web.testtrigger.enableV1: false
     asserts:
       - template: triggertestengine.yaml
         failedTemplate:
-          errorPattern: "application 'web': scheduled test definition 'looptest-prod' needs testtrigger.enableV1: true"
+          errorPattern: "application 'web': testtrigger.enableV1: false is not supported\\."
 
   - it: fails the render for a scheduled definition with testEnvironmentTag
     set:
@@ -378,6 +378,20 @@ tests:
       - template: triggertestengine.yaml
         failedTemplate:
           errorPattern: "scheduled test definition 'LoopTest_Prod': the name of a scheduled definition names its CronJob"
+
+  - it: fails the render for a targetEnvironment with ':' (TestEngine's lease key joins the names with it)
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: "prod:active"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "targetEnvironment.*does not match pattern"
 
   - it: fails the render for two scheduled definitions with the same name
     set:

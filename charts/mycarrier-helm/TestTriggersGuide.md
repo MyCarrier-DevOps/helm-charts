@@ -6,7 +6,7 @@ Test triggers are configured in the Helm values files (e.g., `values.dev.yaml`, 
 
 ### ArgoCD Integration
 
-Test trigger jobs run as post-sync hooks in ArgoCD. This means that after ArgoCD successfully syncs your application to the desired state, it automatically triggers the test jobs as part of the deployment process. The ArgoCD sync operation will be marked as successful only if all the test jobs complete successfully.
+Test trigger jobs run as post-sync hooks in ArgoCD. This means that after ArgoCD successfully syncs your application to the desired state, it automatically triggers the test jobs as part of the deployment process. A failed TestEngine call does not fail the sync: the hook logs an `ERROR:` line for each failed call and exits 0, so Argo CD does not retry the sync. The hook Job itself can still fail the sync when its pod does not run to the end, for example when the image cannot be pulled, Vault cannot resolve a `vault:` value, or the Job passes `activeDeadlineSeconds`: Argo CD marks the sync failed when a PostSync hook fails, and the sync result names the `<fullName>-trigger` hook with the reason. The tests themselves run in the Jobs that TestEngine starts; their results reach the pipeline and the PR checks, not the sync. If tests do not appear in TestEngine, read the trigger pod's log during the sync; if the trigger pod never started (an image pull failure leaves no log), read the hook's message in the sync result.
 
 How it works:
 1. ArgoCD deploys your application resources based on the Helm chart
@@ -19,9 +19,8 @@ How it works:
 In prod, an application with `deploymentType: rollout` (without `migratingToRollouts`) whose repository's `deployment-strategy` property is `canary` (chart-renderer passes it as `global.deploymentStrategy`) gets no PostSync hook (Tech Spec D7): the hook can fire at the start of a canary sync, after the last promote or after an abort, so it can test the wrong version. The release's rollout-watch (DEVOPS-319) starts the prod tests after the canary is promoted instead:
 
 - rollout-watch runs only on the canary release path, and the chart follows the same property: a prod Rollout in a `rolling` or unset repository runs no canary steps and keeps its PostSync hook.
-- With `enableV1: true` (the default), the chart renders the ConfigMap `<fullName>-prod-tests` in the application's namespace, labelled `mycarrier.tech/correlationId`. Its key `request.json` holds the same TestEngine v1 request the hook sends (one template renders both, with no `SlipStep`), and rollout-watch posts it to TestEngine's v1 trigger.
-- With `enableV1: false`, the render fails, because nothing would start the application's prod tests.
-- With `enableV1: true`, `apikey` must be `vault:DevOps/data/testengine/api#encoded_header` or unset, and `global.testengineWebhookUrl` must not be set: rollout-watch posts with the shared key and its own URL, so the render fails instead of ignoring them.
+- The chart renders the ConfigMap `<fullName>-prod-tests` in the application's namespace, labelled `mycarrier.tech/correlationId`. Its key `request.json` holds the same TestEngine v1 request the hook sends (one template renders both, with no `SlipStep`), and rollout-watch posts it to TestEngine's v1 trigger. rollout-watch posts only to TestEngine's v1 trigger until it reads the ConfigMap's `version` key (DEVOPS-613), and v1 refuses a v2 request with a `422`, so for now a prod canary Rollout whose test definitions set `testEnvironmentTag` fails the render: keep `filters` in its prod values. Once rollout-watch reads `version`, the chart can render `request.json` with the v2 request and a second key, `version: v2`, so rollout-watch posts it to `/v2/trigger`; without `version` the request is v1.
+- `apikey` must be `vault:DevOps/data/testengine/api#encoded_header` or unset, and `global.testengineWebhookUrl` must not be set: rollout-watch posts with the shared key and its own URL, so the render fails instead of ignoring them.
 
 Other environments, Deployments, StatefulSets, migrating Rollouts and Rollouts whose property is not `canary` keep the PostSync hook.
 
@@ -30,7 +29,7 @@ Other environments, Deployments, StatefulSets, migrating Rollouts and Rollouts w
 A canary Rollout stack (repository `deployment-strategy` property `canary`) can also run its test definitions inside the
 canary (DEVOPS-515): list `tests` in `global.strategy.canary.analysis.templates`. The chart then renders the
 AnalysisTemplate `<environment>-<fullName>-tests`,
-and each analysis step runs a Job that sends the same v1 request as the hook, with four changes: `ServiceAddress` is the
+and each analysis step runs a Job that sends the same request as the hook (v1, or v2 with `testEnvironmentTag`), with four changes: `ServiceAddress` is the
 `-preview` Service (a definition's `serviceAddress` must point at the application's own Service, with no port or the
 `http` Service port, and the run keeps its path; another host or port fails the render), `RunKind: canary` and `SlipStep: none` inside `TestEnvironmentVariables`, and
 `Tolerations: []`. `apikey` must be unset (the shared key) or a `vault:` reference. The Job polls TestEngine's `GET /v1/runs/{id}` and exits 0 only when
@@ -39,6 +38,23 @@ Rollout application needs `testdefinitions` where `tests` is listed, and TestEng
 the stack-values guidance (Rollouts, Analysis) for the timeout (`analysis.tests.timeout`, default `7m`, plus
 `analysis.tests.startupSeconds`, default `120`), the canary budget and the barrier window. A Rollout
 whose property is not `canary` ignores `tests`: it renders no tests template and runs none of its checks.
+An application whose test definitions set `testEnvironmentTag` (see [Tag-based runs](#tag-based-runs-testenvironmenttag-v2-trigger))
+sends the `tests` and `tests-dark` runs to TestEngine's v2 trigger (AQA-109): the v2 request with the same four
+changes, and the Job gets `TESTS_TRIGGER_VERSION: v2`. Before it posts, the Job also needs `"v2"` in `trigger_versions` of
+`GET /v1/capabilities`. A `404` there, or no `v2`, sends no request and fails the analysis with a message that names
+`TRIGGER_V2_ENABLED` and the way out (leave `tests` out of `analysis.templates`; for `tests-dark`, set `dark: false`).
+With `v2` listed, a `404` from `POST /v2/trigger` fails with a message that the `/v2/trigger` route is missing. With
+`multiRun: true` and `multi_run_enabled` not `true`, the Job logs a `WARN:` line and runs the suite as one Job.
+TestEngine accepts at most 4 entries with `multiRun: true` in one request (it answers `422`), so more than 4 such test
+definitions on one application fail the render of `tests` and `tests-dark`. There is
+no fallback to v1: switch on v2 in the TestEngine instance the canary calls before the application moves to the tag.
+In a prod-class environment (the namespace contains `prod` and not `preprod`), a tag whose Stage starts with `preprod`
+fails the render, as a filter whose first `TestCategory` starts with `preprod` does. The Stage is the tag after
+TestEngine's clean-up: characters outside `A-Za-z0-9-` become `-`, runs of `-` collapse to one, and `-` is trimmed at
+both ends, so `_PreProd.x` counts. The chart checks this only in prod-class environments. TestEngine applies the same
+rule in every environment class where it accepts a canary (its `CANARY_ENV_CLASSES`, `prod` by default), so where that
+list also holds another class, a tag or filter whose Stage starts with `preprod` renders and then fails the analysis
+with a `422`.
 
 ## Configuration Structure
 
@@ -59,7 +75,7 @@ applications:
         limits:
           memory: "<memory-limit>"
           cpu: "<cpu-limit>"
-      enableV1: <true|false>         # Optional — see enableV1 section below
+      enableV1: true                 # Optional; unset or null means true (false fails the render)
       env:                           # Optional — variables for every test definition's test container
         <NAME>: "<value>"
       testdefinitions:
@@ -110,7 +126,7 @@ applications:
 | `backoffLimit` | Number of retries for the test job in case of failure | No | `0` | `0` |
 | `resources` | Resource requests and limits for the test job pod | No | See below* | See example below |
 | `ttlSecondsAfterFinished` | Time in seconds to keep the job after it finishes | No | `"3600"` | `"3600"` |
-| `enableV1` | When `true`, all test definitions are bundled into a single POST to `api/v1` with a `{"Tests":[...]}` payload. When `false`, each test definition sends a separate POST to the legacy `api` endpoint, which is retired; `true` is the default. The webhook URL is set automatically based on this flag; `global.testengineWebhookUrl` overrides it, except for a canary Rollout in prod (property `canary`), where setting it fails the render (see Rollouts in prod). | No | `true` | `true` |
+| `enableV1` | Unset or `null` means `true`, the default and the only value that renders: all test definitions are bundled into a single POST to TestEngine's v1 trigger (`api/v1`) with a `{"Tests":[...]}` payload, or its v2 trigger for test definitions with `testEnvironmentTag`. `false` fails the render for every application, with or without test definitions: it selected one POST per test definition to TestEngine's legacy `POST /trigger`, which is removed (DEVOPS-623). The webhook URL is set automatically (`vault:DevOps/data/testengine/api/v1#url`, or `#dev_url` on `argo-events-test`); `global.testengineWebhookUrl` overrides it, except for a canary Rollout in prod (property `canary`), where setting it fails the render (see Rollouts in prod). | No | `true` | `true` |
 | `env` | Environment variables set on the test container of **every** test definition of this application: a map of names to quoted strings. A definition's own `env` wins on a name clash. See [Environment variables for test pods](#environment-variables-for-test-pods-env) | No | None | `{RESULTS_DB: "qa-results"}` |
 
 *Default resource values:
@@ -132,7 +148,10 @@ Each test definition under `testdefinitions` supports the following parameters:
 |-----------|-------------|----------|---------|---------|
 | `containerImage` | The container image containing the test code | Yes | None | `"testing/exampletestapp"` |
 | `containerTag` | The tag of the container image to use | Yes | None | `"abcd1234"` |
-| `filters` | Test filters to apply. Accepts a single string or an array of strings. | No | `[]` (empty array) | `"TestCategory=coretests"` or `["TestCategory=coretests", "TestCategory=othercoretests"]` |
+| `filters` | Test filters to apply, sent to TestEngine's v1 trigger. Accepts a single string or an array of strings. Not together with `testEnvironmentTag`. | No | `[]` (empty array) | `"TestCategory=coretests"` or `["TestCategory=coretests", "TestCategory=othercoretests"]` |
+| `testEnvironmentTag` | The tag (a `TestCategory` in the test code) of the tests to run, sent to TestEngine's v2 trigger in place of `filters`. Letters, digits, `_`, `.` and `-`, at most 100 characters, at least one letter or digit. See [Tag-based runs](#tag-based-runs-testenvironmenttag-v2-trigger) | No | None (v1 with `filters`) | `"FeatureCore"` |
+| `testTags` | With `testEnvironmentTag` only: runs the tests that carry the tag **and** every listed tag. At most 10, same characters as the tag | No | None | `["Invoices"]` |
+| `multiRun` | With `testEnvironmentTag` only: asks TestEngine to pack the tests into several Jobs. Packed only while that TestEngine reports `multi_run_enabled: true` in `GET /v1/capabilities` (its `MULTI_RUN_ENABLED` switch, off by default); otherwise the run is one Job and the hook logs a `WARN:` line | No | `false` | `true` |
 | `name` | Name of the test | Yes | None | `"apitests"` |
 | `secretId` | Secret ID for authentication, can be a direct value or a vault reference | Yes | None | `"vault:Secrets/data/auth#secretid"` |
 | `serviceAddress` | Optional service address for the test to target | No | `"<fullname>.<namespace>.svc.cluster.local:<http Service port>"` | `"my-service.namespace.svc.cluster.local:8080"` |
@@ -178,7 +197,6 @@ testtrigger:
   activeDeadlineSeconds: "300"
   ttlSecondsAfterFinished: "3600"
   apikey: "vault:Secrets/data/path/to/secret#apikey"
-  webhook_url: "vault:Secrets/data/path/to/secret#url"
   backoffLimit: 0
   testdefinitions:
     - containerImage: testing/exampletestapp
@@ -198,7 +216,6 @@ testtrigger:
   activeDeadlineSeconds: "300"
   ttlSecondsAfterFinished: "3600"
   apikey: "vault:Secrets/data/path/to/secret#apikey"
-  webhook_url: "vault:Secrets/data/path/to/secret#url"
   backoffLimit: 0
   testdefinitions:
     - containerImage: testing/exampletestapp
@@ -216,7 +233,6 @@ testtrigger:
   activeDeadlineSeconds: "300"
   ttlSecondsAfterFinished: "3600"
   apikey: "vault:Secrets/data/path/to/secret#apikey"
-  webhook_url: "vault:Secrets/data/path/to/secret#url"
   backoffLimit: 0
   resources:
     requests:
@@ -243,7 +259,6 @@ testtrigger:
   activeDeadlineSeconds: "300"
   ttlSecondsAfterFinished: "3600"
   apikey: "vault:Secrets/data/path/to/secret#apikey"
-  webhook_url: "vault:Secrets/data/path/to/secret#url"
   backoffLimit: 0
   testdefinitions:
     - containerImage: testing/exampletestapp
@@ -324,9 +339,88 @@ applications:
 ```
 Explanation: This configuration creates one test trigger Job per application: one Job for `api` and one Job for `internal-api`. Each Job sends a single curl POST to the test engine API whose payload bundles all of that application's test definitions in a `Tests` array — so the `api` Job's payload contains two test entries and the `internal-api` Job's payload contains one. The `api` Job has custom resource requirements and the first test definition specifies a custom service address.
 
+## Tag-based runs (`testEnvironmentTag`, v2 trigger)
+
+A test definition can name a **test environment tag** instead of a `filters` list (AQA-38). The hook, and the canary
+`tests` and `tests-dark` runs (AQA-109, see Test definitions in canary analysis), then post to
+TestEngine's v2 trigger (`/v2/trigger`), which runs the tests that carry the tag (a `TestCategory` in the test code) in
+one Job and reports them under Stage = the tag. The service no longer keeps a Vault list of test categories.
+
+```yaml
+testtrigger:
+  apikey: vault:DevOps/data/testengine/api#encoded_header
+  enableV1: true
+  testdefinitions:
+    - name: apitests
+      containerImage: testing/mc/document/automatedtests/tests
+      containerTag: 26.47.0a103e0
+      secretId: vault:QA/data/app_auth#SecretId
+      testEnvironmentTag: FeatureCore   # in place of filters
+      testTags: [Invoices]              # optional: tests with FeatureCore and Invoices
+      multiRun: false                   # optional, default false
+      resultsApiKey: vault:DevOps/data/autotestresults_api/api#key
+      resultsApiUrl: vault:QA/data/autotestresults_api#url
+```
+
+The v2 request is the v1 request without `TestFilters`, with `TestEnvironmentTag`, `TestTags` (left out when empty) and
+`MultiRun` (left out when false). Everything else is the same: `podResources` and its default, tolerations, the results
+API settings, `env` and its limits.
+
+### Rules (checked at render)
+
+The render fails, naming the application, the test definition and the field, when:
+
+- a definition sets both `filters` (not empty) and `testEnvironmentTag`;
+- `testTags` or `multiRun: true` is set without `testEnvironmentTag`;
+- more than 4 definitions of an application set `multiRun: true` and its canary `tests` or `tests-dark` template renders
+  (TestEngine answers `422` to more than 4 per request). The hook does not check this: it gets the `422` and logs an
+  `ERROR:` line, so keep `multiRun: true` on at most 4 definitions there too;
+- the tag or a test tag has a character other than letters, digits, `_`, `.` and `-`, is longer than 100 characters, or
+  (the tag) has no letter or digit; or there are more than 10 `testTags`;
+- some definitions of an application set `testEnvironmentTag` and others do not. All definitions of an application use the
+  same trigger: two triggers are two batches, and two batches of one deployment write its tests step twice;
+- the application's canary `tests` or `tests-dark` template renders in a prod-class environment and the tag's Stage
+  starts with `preprod` (see Test definitions in canary analysis);
+- the application is a Rollout in prod with no PostSync hook (a `canary` repository, see above): rollout-watch posts
+  its prod-tests request to v1 only until DEVOPS-613, so keep `filters` in its prod values.
+
+A definition with neither `filters` nor a tag still goes to v1 and runs every test, as before.
+
+### What the hook does
+
+1. Reads `GET /v1/capabilities` on the TestEngine of the hook's URL (the URL without its `/v1/trigger`).
+2. A `404` there (a TestEngine older than capabilities), or a `trigger_versions` without `v2`, logs
+   `ERROR: TestEngine v2 trigger not sent: v2 is switched off in this TestEngine ...` and posts nothing. Any other failure
+   (no answer, `401`, `5xx`) logs its own `ERROR:` line and posts nothing.
+3. With `multiRun: true` and `multi_run_enabled` not `true`, logs a `WARN:` line: the run is one Job.
+4. Posts the v2 request to `/v2/trigger`. A `404` there, with `v2` listed, logs
+   `ERROR: ... the /v2/trigger route is missing`. Any other non-2xx answer logs `ERROR: TestEngine v2 trigger failed (HTTP <code>)`.
+
+There is no fallback to v1. Like the v1 hook, the script exits 0 after an error, so Argo CD does not retry the sync:
+look for `ERROR:` in the trigger pod's log. Nothing then runs the tests or writes the slip's tests step.
+
+**One Job.** A v2 run is one Job for the whole tag, and TestEngine stops watching a Job after 25 minutes. Keep a large
+serial suite on `filters` (one Job per filter) until TestEngine packs Jobs (`multiRun`, `multi_run_enabled: true`).
+Because every definition of an application uses the same trigger, such an application keeps all its definitions on
+`filters` until then.
+
+### Moving a service to the tag
+
+1. Check that TestEngine has v2 on in the instance the service calls: `GET /v1/capabilities` lists `"v2"` in
+   `trigger_versions`. The switch is per TestEngine instance (`testengine-dev`, `testengine`), not per environment.
+2. Check that every caller the service uses knows v2: this chart version (its canary `tests` and `tests-dark` runs too,
+   AQA-109), autotriggertests (AQA-54) and, for a prod canary Rollout, rollout-watch (DEVOPS-613; not yet: keep
+   `filters` in prod values there, because the render fails for a tag on a prod canary Rollout). An older chart
+   version does not know `testEnvironmentTag` and would send no filter, which runs every test.
+3. In one change, replace `filters` with `testEnvironmentTag` (and `testTags` if needed) on every test definition of the
+   application.
+
+**Rollback:** put `filters` back in place of the tag. Do the same if TestEngine switches v2 off: the hook then logs the
+switched-off `ERROR:` line and runs no tests until `filters` are back.
+
 ## Environment variables for test pods (`env`)
 
-`env` sets environment variables on the test container that TestEngine starts for a test definition. They reach TestEngine as `TestEnvironmentVariables.EnvVars` in every request the chart renders: the PostSync hook (v1 and legacy body), the `<fullName>-prod-tests` ConfigMap and the canary `TESTS_REQUEST`. The field is omitted when there are no variables.
+`env` sets environment variables on the test container that TestEngine starts for a test definition. They reach TestEngine as `TestEnvironmentVariables.EnvVars` in every request the chart renders: the PostSync hook (v1 or v2 body), the `<fullName>-prod-tests` ConfigMap and the canary `TESTS_REQUEST`. The field is omitted when there are no variables.
 
 ```yaml
 applications:
@@ -365,7 +459,7 @@ applications:
 | Bytes per value | 4096 |
 | Bytes per definition (names plus values) | 16384 |
 | Bytes per v1 request (all definitions of one application) | 65536 |
-| Escaped hook body, canary request and legacy script | 100 KiB (a `'` counts 6 bytes, a `$` counts 2) |
+| Escaped hook body and canary request | 100 KiB (a `'` counts 6 bytes, a `$` counts 2) |
 | Control characters in a value | none (any character below U+0020, U+007F, U+0080 to U+009F, U+2028 or U+2029) |
 | Two names that differ only in case | refused (`duplicate_name`; the first in sorted order is reported) |
 
@@ -390,8 +484,6 @@ The render fails with `EnvVars: test definition "<name>": variable "<VAR>": <cod
 ### Escaping
 
 The v1 hook body and the canary request are escaped (`'`, `$`, and `{{` on the canary). A stack whose testtrigger fields (filters, `serviceAddress`, `secretId`, `requestHeaders`) hold those characters renders different bytes for the same request, and a `$(VAR)` there stays literal instead of being expanded by Kubernetes.
-
-The legacy hook body (`enableV1: false`) escapes only `EnvVars`. Its other fields (`TestFilters`, `serviceAddress`, `secretId`) are printed as before, so a `'` in a filter still breaks the legacy curl.
 
 The canary request also encodes `${` as `$\u007b` (the JSON escape, which decodes back to `${`). The request is an env value (`TESTS_REQUEST`) of a pod that `vault-env` wraps, and `vault-env` resolves an inline `${vault:...}` in any env value, which would put the plaintext secret into the request. The encoded form no longer matches, so an env value such as `${vault:QA/x#y}` reaches TestEngine as written. The hook body is not wrapped by `vault-env` and keeps the plain text.
 
@@ -431,3 +523,7 @@ The canary request also encodes `${` as `$\u007b` (the JSON escape, which decode
   - Incorrect container image or tag specification
   - Network connectivity issues during test dispatch
   - Authentication or authorization failures
+
+4. **`v2 is switched off in this TestEngine`**: the definitions set `testEnvironmentTag`, and the TestEngine the hook calls does not offer `/v2/trigger` (`GET /v1/capabilities` answered 404 or does not list `v2`). Nothing ran. Ask for `TRIGGER_V2_ENABLED` in that TestEngine, or put `filters` back.
+
+5. **`the /v2/trigger route is missing`**: TestEngine lists `v2`, and the mesh does not route `/v2/trigger` to it. Nothing ran. Ask DevOps to route it, or put `filters` back.

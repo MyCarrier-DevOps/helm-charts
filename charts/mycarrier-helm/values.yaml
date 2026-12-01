@@ -16,6 +16,12 @@
 ## @param global.deploymentStrategy The repository's deployment-strategy property, passed in by chart-renderer; only canary turns on the canary steps of Rollouts
 ## @param global.argoEventsInstance Argo Events namespace the render pipeline runs in (argo-events|argo-events-test); selects TestEngine deployment
 ## @param global.env [object] Global environment variables shared across all applications
+## @param global.vault.authMethod Vault auth method for the bank-vaults annotations (empty keeps azure)
+## @param global.vault.path Vault auth mount path for the bank-vaults annotations (empty keeps clusterauth)
+## @param global.vault.role Vault role for the bank-vaults annotations (empty keeps appcluster)
+## @param global.projectedToken.audience Audience of a projected service-account token mounted in every application container (empty adds no token)
+## @param global.projectedToken.mountPath Directory the projected token volume is mounted at, read-only; the token is the file token in it
+## @param global.projectedToken.expirationSeconds Lifetime of the projected token in seconds (the kubelet refreshes it before it expires)
 ## @extra global.dependencies Dependency flags to control infrastructure resources
 ## @param global.dependencies.mongodb Enable MongoDB dependency
 ## @param global.dependencies.elasticsearch Enable Elasticsearch dependency
@@ -44,6 +50,18 @@ global:
   deploymentStrategy: ""
   argoEventsInstance: "argo-events" # Argo Events namespace the render pipeline runs in (argo-events|argo-events-test). Selects which TestEngine deployment receives test trigger payloads. Set by render-deploy-core.yaml from K8S_NAMESPACE.
   env: {}
+  # Vault auth for the bank-vaults annotations. Set only on a cluster that does not authenticate with azure at
+  # clusterauth as appcluster (labs uses jwt at labsauth); a key left empty keeps that default.
+  vault:
+    authMethod: ""
+    path: ""
+    role: ""
+  # Opt-in projected service-account token for application code that exchanges it with an external service. Nothing
+  # renders while audience is empty. The volume is named labs-projected-token.
+  projectedToken:
+    audience: ""
+    mountPath: /var/run/secrets/labs/token
+    expirationSeconds: 3600
   # Canary settings for every application with deploymentType rollout (release-wide, so every Rollout of a release
   # runs the same steps). The steps render only when global.deploymentStrategy is canary, and then in prod only unless
   # stepsOutsideProd is true (outside prod: steps: []). The chart injects the stable and -preview Services, Istio
@@ -51,7 +69,7 @@ global:
   # rollbackWindow (as many revisions as the Rollout keeps, revisionHistoryLimit 10), with or without the steps.
   # strategy:
   #   canary:
-  #     preset: standard          # standard: 10, 25, 50 with a 5m pause after each, then 100
+  #     preset: standard          # standard: 10, 25, 50 with a pause after each (5m, see pauses), then 100
   #                               # fast: 25, then 100; manual: 10, then a pause until resumed, then 100
   #     stepsOutsideProd: false   # the steps (preset or explicit, with their barriers, analysis, pauses, dark stage,
   #                               # background analysis and canaryBudgetSeconds) render in prod only (DEVOPS-516);
@@ -67,6 +85,13 @@ global:
   #                               # in the canary budget, and the pause itself has no time limit. With the manual
   #                               # preset, zero fails the render. The other presets and explicit steps ignore it.
   #                               # 40m keeps the manual leader's budget with the dark stage at 5583 s (<= 5700).
+  #     # pauses:                 # the standard preset's pause after each weight (DEVOPS-603); an unset key keeps
+  #     #   w10: 10m              # 5m. Each pause is at least 1m, the three add up to at least 10m, and they count
+  #     #   w25: 5m               # in the canary budget, so the 5700 s limit caps their sum at about 21 minutes
+  #     #   w50: 5m               # (1257 s) with the other defaults. Only the standard preset reads it; fast,
+  #                               # manual and explicit steps ignore it. For a hotfix, press Promote-Full on every
+  #                               # Rollout of the release in the Argo Rollouts dashboard (rollouts-prod.mycarrier.tech),
+  #                               # or set preset: fast with dark: false (pauses can stay) and put them back afterwards.
   #     steps: []                 # Argo Rollouts canary steps that replace the preset verbatim
   #     # budgetSeconds: 1800     # required with steps, in every environment: their worst-case length in seconds
   #                               # (pauses, each analysis step's longest template, barrier timeouts), 1 to 5700.
@@ -816,16 +841,16 @@ applications: {}
 #   # Configure automated test jobs that run against your deployed application. They run from an Argo CD PostSync
 #   # hook, except for a Rollout in prod (deploymentType rollout, not migratingToRollouts) whose repository's
 #   # deployment-strategy property (global.deploymentStrategy) is canary: the chart renders no hook
-#   # for it, and with enableV1 (the default) renders the ConfigMap <fullName>-prod-tests, which the release's rollout-watch posts
-#   # to TestEngine after promotion (DEVOPS-319). With enableV1: false the render fails. Its apikey must be
+#   # for it, and renders the ConfigMap <fullName>-prod-tests, which the release's rollout-watch posts
+#   # to TestEngine after promotion (DEVOPS-319). Its apikey must be
 #   # vault:DevOps/data/testengine/api#encoded_header or unset, and global.testengineWebhookUrl must be unset.
 #   testtrigger:
 #     ttlSecondsAfterFinished: "300"
 #     activeDeadlineSeconds: "600"
 #     backoffLimit: 0
 #     apikey: "vault:Secrets/data/testengine#apikey"
-#     enableV1: true                             # true (default): single bundled POST {"Tests":[...]} to api/v1 endpoint
-#                                                # false: one POST per testdefinition to the retired legacy endpoint
+#     enableV1: true                             # Optional; unset or null means true: one bundled POST {"Tests":[...]} to
+#                                                # TestEngine's v1 trigger. false fails the render (the legacy API is removed)
 #     env:
 #       RESULTS_DB: "qa-results"  # Optional, quoted strings: every test definition gets these
 #     resources:
@@ -1385,6 +1410,7 @@ infrastructure:
 ## @param alerts.interval Rule group evaluation interval
 ## @param alerts.paused Default isPaused for standard and compact rules (raw rules keep their own isPaused)
 ## @param alerts.filters.excludedPaths [array] Paths left out of the alerts on the service's own HTTP responses (serverErrorRatio, clientErrorRatio, serverErrorCount, http503Returned): url.path values, or http.route values for nodejs
+## @param alerts.filters.excludedServices [array] ServiceName prefixes left out of every standard alert (NOT LIKE '<prefix>%', ILIKE for nodejs), for another stack's services that serviceName also matches
 ## @param alerts.standard [object] Overrides of the standard alerts global.language supplies (csharp, nodejs; see ALERTS.md), per alert and field: enabled, severity (sev1/sev2/sev3), threshold, for, title, paused, noDataState, execErrState and the alert's own lists
 ## @param alerts.additional [object] Additional rules keyed by name: compact (title, severity, sql, ...) or raw (rule: a Grafana AlertRule)
 ## @param alerts.contactPoints.enabled Render the stack's contact points and notification route; false renders the rules only, so the alerts take Grafana's default notification route and do not page (e.g. a test app)
@@ -1405,6 +1431,8 @@ alerts:
   filters:
     excludedPaths: []
       # - /api/v1/customer-health
+    excludedServices: []
+      # - MC.IntegrationAsService
   standard: {}
     # serverErrorRatio:
     #   threshold: 10
@@ -1500,8 +1528,8 @@ isEnvironmentDeploy: false
 # ============================================================================
 
 ## @section Dependency deployments
-## Dependencies deployed in-cluster alongside the stack, for internal tools. Product applications use the shared
-## services (global.dependencies), e.g. MongoDB Atlas.
+## Dependencies deployed in-cluster alongside the stack, for internal tools and for labs POCs. Other product
+## applications use the shared services (global.dependencies), e.g. MongoDB Atlas.
 
 ## @param dependencyDeployments.mongodb.enabled Deploy a MongoDB replica set with the stack; MONGODB_URI in its application containers reads the connection string
 dependencyDeployments:
