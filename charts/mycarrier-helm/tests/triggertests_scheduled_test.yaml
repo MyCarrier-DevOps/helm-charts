@@ -1,0 +1,812 @@
+suite: Scheduled test definitions (AQA-90)
+# A testtrigger.testdefinitions entry with a schedule renders as its own CronJob that asks TestEngine for a loop run
+# (scheduledtriggertestengine.yaml) and never joins the PostSync hook, the prod-tests ConfigMap or the canary tests.
+# The trigger script's exit codes (200 and the lease 409 exit 0, anything else 1) are tested against a stub TestEngine
+# by .github/scripts/test_scheduled_trigger_check.py.
+templates:
+  - triggertestengine.yaml
+  - scheduledtriggertestengine.yaml
+release:
+  namespace: uat
+set:
+  global:
+    appStack: mycarrier-frontend
+    language: csharp
+    correlationId: corr-1
+    gitbranch: integration
+  environment:
+    name: uat
+  applications:
+    web:
+      image:
+        registry: registry.example.com
+        repository: web
+        tag: "26.46.1"
+      ports:
+        http: 8080
+      testtrigger:
+        apikey: vault:DevOps/data/testengine/api#encoded_header
+        testdefinitions:
+          - name: uitests
+            containerImage: testing/mycarrier/frontend/tests
+            containerTag: 26.46.1
+            secretId: vault:QA/data/app_auth#SecretId
+            filters: [TestCategory=UI]
+          - name: looptest-prod
+            schedule: "*/5 * * * *"
+            targetEnvironment: prodactive
+            containerImage: testing/mycarrier/frontend/constantloop
+            containerTag: 26.46.41549d4
+            secretId: vault:QA/data/app_auth#SecretId
+            releaseDefinitionName: mycarrier-looptesting
+            filters: [TestCategory=LoopUITest]
+            resultsApiUrl: vault:QA/data/autotestresults_api#url
+            resultsApiKey: vault:DevOps/data/autotestresults_api/api#key
+tests:
+  # R1
+  - it: renders one CronJob for the scheduled definition and a hook that holds only the plain one
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: scheduledtriggertestengine.yaml
+      - isKind:
+          of: CronJob
+        template: scheduledtriggertestengine.yaml
+      - equal:
+          path: metadata.name
+          value: mycarrier-frontend-web-looptest-prod
+        template: scheduledtriggertestengine.yaml
+      - equal:
+          path: metadata.namespace
+          value: uat
+        template: scheduledtriggertestengine.yaml
+      - hasDocuments:
+          count: 1
+        template: triggertestengine.yaml
+      - isKind:
+          of: Job
+        template: triggertestengine.yaml
+      - equal:
+          path: metadata.name
+          value: mycarrier-frontend-web-trigger
+        template: triggertestengine.yaml
+      - matchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: '"TestName": "uitests"'
+        template: triggertestengine.yaml
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: looptest-prod|"RunKind"
+        template: triggertestengine.yaml
+      - matchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: exit 0\n$
+        template: triggertestengine.yaml
+
+  # R2
+  - it: sends the loop request for the one scheduled definition
+    template: scheduledtriggertestengine.yaml
+    asserts:
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: '"RunKind": "loop"'
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: '"SlipStep": "none"'
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: '"EnvironmentName": "prodactive"'
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: '"ReleaseId": "26\.46\.41549d4"'
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: '"ContainerTag": "26\.46\.41549d4"'
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: '"TestName": "looptest-prod"'
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: '"ServiceAddress": "http://mycarrier-frontend-web\.uat\.svc\.cluster\.local:8080"'
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: '"ReleaseDefinitionName": "mycarrier-looptesting"'
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: '"ResultsApiKey": "vault:DevOps/data/autotestresults_api/api#key"'
+      - notMatchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: CorrelationId|uitests
+
+  - it: runs the hook's container, key, URL and Vault annotations on the CronJob's settings
+    template: scheduledtriggertestengine.yaml
+    asserts:
+      - equal:
+          path: spec.schedule
+          value: "*/5 * * * *"
+      - equal:
+          path: spec.suspend
+          value: false
+      - equal:
+          path: spec.concurrencyPolicy
+          value: Forbid
+      - equal:
+          path: spec.startingDeadlineSeconds
+          value: 120
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].image
+          value: harbor.mycarrier.tech/proxy-cache/alpine/curl:8.23.0@sha256:2a36f3dfe424231c1b03753929e43dda451c29a6193873916924f0b6073bbc5f
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          value:
+            - name: TESTENGINE_APIKEY
+              value: vault:DevOps/data/testengine/api#encoded_header
+            - name: TESTENGINEHOOK_URL
+              value: vault:DevOps/data/testengine/api/v1#url
+      - equal:
+          path: spec.jobTemplate.metadata.annotations["vault.security.banzaicloud.io/vault-role"]
+          value: appcluster
+      - equal:
+          path: spec.jobTemplate.metadata.annotations["vault.security.banzaicloud.io/vault-path"]
+          value: clusterauth
+      - equal:
+          path: spec.jobTemplate.spec.template.metadata.labels["app.kubernetes.io/name"]
+          value: mycarrier-frontend-web-looptest-prod
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: lease='loop_lease_held'
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: exit 1\n$
+      # The body is assigned outside $(...): kubelet leaves a $(...) span as it is, so a $$ inside it would arrive doubled.
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: (?m)^payload='\{
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: -d "\$payload" "\$TESTENGINEHOOK_URL"\)
+      # chart-renderer's kube-linter ignores only the hook's file by name (.github/scripts/test_scheduled_trigger_kubelinter.sh).
+      - equal:
+          path: metadata.annotations["ignore-check.kube-linter.io/no-liveness-probe"]
+          value: the container runs to completion as a Job; there is nothing to probe
+      # kube-linter's job-ttl-seconds-after-finished: the CronJob's history limits clean up, never the Job's own TTL.
+      - notExists:
+          path: spec.jobTemplate.spec.ttlSecondsAfterFinished
+      - equal:
+          path: spec.successfulJobsHistoryLimit
+          value: 3
+      - equal:
+          path: spec.failedJobsHistoryLimit
+          value: 1
+
+  - it: fails the render for scheduled definitions without testtrigger.apikey
+    set:
+      applications.web.testtrigger.apikey: ""
+    asserts:
+      - template: triggertestengine.yaml
+        failedTemplate:
+          errorPattern: "application 'web': its scheduled test definitions need testtrigger.apikey set to a vault: reference\\."
+
+  - it: fails the render for scheduled definitions with a literal testtrigger.apikey
+    set:
+      applications.web.testtrigger.apikey: Bearer literal-key
+    asserts:
+      - template: triggertestengine.yaml
+        failedTemplate:
+          errorPattern: "application 'web': its scheduled test definitions need testtrigger.apikey set to a vault: reference\\."
+
+  - it: fails the render when two applications' scheduled definitions give one CronJob name
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications:
+        api:
+          image: {registry: registry.example.com, repository: api, tag: "1"}
+          ports: {http: 8080}
+          testtrigger:
+            apikey: vault:DevOps/data/testengine/api#encoded_header
+            testdefinitions:
+              - {name: worker-loop, schedule: "*/5 * * * *", containerImage: t/a, containerTag: "1", secretId: "vault:QA/data/app_auth#SecretId", filters: [A]}
+        api-worker:
+          image: {registry: registry.example.com, repository: api-worker, tag: "1"}
+          ports: {http: 8080}
+          testtrigger:
+            apikey: vault:DevOps/data/testengine/api#encoded_header
+            testdefinitions:
+              - {name: loop, schedule: "*/5 * * * *", containerImage: t/b, containerTag: "1", secretId: "vault:QA/data/app_auth#SecretId", filters: [B]}
+    asserts:
+      - failedTemplate:
+          errorPattern: "application 'api-worker': scheduled test definition 'loop' names its CronJob mycarrier-frontend-api-worker-loop, the name of the CronJob of application 'api', scheduled test definition 'worker-loop'\\."
+
+  - it: takes suspend from the definition
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: uitests
+          containerImage: testing/mycarrier/frontend/tests
+          containerTag: 26.46.1
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=UI]
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          suspend: true
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          releaseDefinitionName: mycarrier-looptesting
+          filters: [TestCategory=LoopUITest]
+          resultsApiUrl: vault:QA/data/autotestresults_api#url
+          resultsApiKey: vault:DevOps/data/autotestresults_api/api#key
+    asserts:
+      - equal:
+          path: spec.suspend
+          value: true
+
+  - it: sends the namespace as EnvironmentName when the definition sets no targetEnvironment
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: uitests
+          containerImage: testing/mycarrier/frontend/tests
+          containerTag: 26.46.1
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=UI]
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          releaseDefinitionName: mycarrier-looptesting
+          filters: [TestCategory=LoopUITest]
+          resultsApiUrl: vault:QA/data/autotestresults_api#url
+          resultsApiKey: vault:DevOps/data/autotestresults_api/api#key
+    asserts:
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: '"EnvironmentName": "uat"'
+
+  - it: renders no hook when every definition is scheduled
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: uitests
+          containerImage: testing/mycarrier/frontend/tests
+          containerTag: 26.46.1
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=UI]
+          schedule: "0/30 * * * *"
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          releaseDefinitionName: mycarrier-looptesting
+          filters: [TestCategory=LoopUITest]
+          resultsApiUrl: vault:QA/data/autotestresults_api#url
+          resultsApiKey: vault:DevOps/data/autotestresults_api/api#key
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: triggertestengine.yaml
+      - hasDocuments:
+          count: 2
+        template: scheduledtriggertestengine.yaml
+      - equal:
+          path: metadata.name
+          value: mycarrier-frontend-web-uitests
+        documentIndex: 0
+        template: scheduledtriggertestengine.yaml
+
+  # A scheduled definition is always v1 (filters); the other definitions may be on v2. The hook takes its trigger and
+  # request from the definitions without schedule (triggertestengine.yaml), so this is not a v1/v2 mix.
+  - it: sends the hook to the v2 trigger when only the scheduled definition uses filters
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: uitests
+          containerImage: testing/mycarrier/frontend/tests
+          containerTag: 26.46.1
+          secretId: vault:QA/data/app_auth#SecretId
+          testEnvironmentTag: FeatureCore
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - template: triggertestengine.yaml
+        isKind:
+          of: Job
+      - template: triggertestengine.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: '"\$base/v2/trigger"'
+      - template: triggertestengine.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: '"TestEnvironmentTag": "FeatureCore"'
+      - template: triggertestengine.yaml
+        notMatchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: looptest-prod|LoopUITest
+      - template: scheduledtriggertestengine.yaml
+        hasDocuments:
+          count: 1
+
+  - it: renders no CronJob without a schedule
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: uitests
+          containerImage: testing/mycarrier/frontend/tests
+          containerTag: 26.46.1
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=UI]
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: scheduledtriggertestengine.yaml
+
+  - it: keeps a long CronJob name within 52 characters with a hash of the full name
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: uitests
+          containerImage: testing/mycarrier/frontend/tests
+          containerTag: 26.46.1
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=UI]
+        - name: looptest-prod-with-a-really-long-name
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          releaseDefinitionName: mycarrier-looptesting
+          filters: [TestCategory=LoopUITest]
+          resultsApiUrl: vault:QA/data/autotestresults_api#url
+          resultsApiKey: vault:DevOps/data/autotestresults_api/api#key
+    asserts:
+      - matchRegex:
+          path: metadata.name
+          pattern: ^mycarrier-frontend-web-looptest-prod-with-a-[0-9a-f]{8}$
+
+  - it: fails the render for an application with scheduled definitions and enableV1 false (DEVOPS-629's rule)
+    set:
+      applications.web.testtrigger.enableV1: false
+    asserts:
+      - template: triggertestengine.yaml
+        failedTemplate:
+          errorPattern: "application 'web': testtrigger.enableV1: false is not supported\\."
+
+  - it: fails the render for a scheduled definition with testEnvironmentTag
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: uitests
+          containerImage: testing/mycarrier/frontend/tests
+          containerTag: 26.46.1
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=UI]
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          testEnvironmentTag: smoke
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          releaseDefinitionName: mycarrier-looptesting
+          filters: [TestCategory=LoopUITest]
+          resultsApiUrl: vault:QA/data/autotestresults_api#url
+          resultsApiKey: vault:DevOps/data/autotestresults_api/api#key
+    asserts:
+      - template: triggertestengine.yaml
+        failedTemplate:
+          errorPattern: "scheduled test definition 'looptest-prod' sets testEnvironmentTag. Loop runs are v1-only"
+
+  - it: fails the render for a scheduled definition with testTags
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: uitests
+          containerImage: testing/mycarrier/frontend/tests
+          containerTag: 26.46.1
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=UI]
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          testTags: [smoke]
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          releaseDefinitionName: mycarrier-looptesting
+          filters: [TestCategory=LoopUITest]
+          resultsApiUrl: vault:QA/data/autotestresults_api#url
+          resultsApiKey: vault:DevOps/data/autotestresults_api/api#key
+    asserts:
+      - template: triggertestengine.yaml
+        failedTemplate:
+          errorPattern: "scheduled test definition 'looptest-prod' sets testTags. Loop runs are v1-only"
+
+  - it: fails the render for a scheduled definition with multiRun true
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: uitests
+          containerImage: testing/mycarrier/frontend/tests
+          containerTag: 26.46.1
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=UI]
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          multiRun: true
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          releaseDefinitionName: mycarrier-looptesting
+          filters: [TestCategory=LoopUITest]
+          resultsApiUrl: vault:QA/data/autotestresults_api#url
+          resultsApiKey: vault:DevOps/data/autotestresults_api/api#key
+    asserts:
+      - template: triggertestengine.yaml
+        failedTemplate:
+          errorPattern: "scheduled test definition 'looptest-prod' sets multiRun. Loop runs are v1-only"
+
+  - it: fails the render for a scheduled definition whose name is not a DNS label
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: uitests
+          containerImage: testing/mycarrier/frontend/tests
+          containerTag: 26.46.1
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=UI]
+        - name: LoopTest_Prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          releaseDefinitionName: mycarrier-looptesting
+          filters: [TestCategory=LoopUITest]
+          resultsApiUrl: vault:QA/data/autotestresults_api#url
+          resultsApiKey: vault:DevOps/data/autotestresults_api/api#key
+    asserts:
+      - template: triggertestengine.yaml
+        failedTemplate:
+          errorPattern: "scheduled test definition 'LoopTest_Prod': the name of a scheduled definition names its CronJob"
+
+  - it: fails the render for a targetEnvironment with ':' (TestEngine's lease key joins the names with it)
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: "prod:active"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "targetEnvironment.*does not match pattern"
+
+  - it: fails the render for a schedule the API server would refuse (four fields)
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * *"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "schedule.*does not match pattern"
+
+  - it: accepts every schedule form the API server accepts (@every, extra spaces between fields)
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: every
+          schedule: "@every 5m"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+        - name: spaced
+          schedule: "*/5  * * * *"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    template: scheduledtriggertestengine.yaml
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.schedule
+          value: "@every 5m"
+        documentIndex: 0
+      - equal:
+          path: spec.schedule
+          value: "*/5  * * * *"
+        documentIndex: 1
+
+  - it: fails the render for two scheduled definitions with the same name
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          containerImage: testing/mycarrier/frontend/tests
+          containerTag: 26.46.1
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=UI]
+          schedule: "0/30 * * * *"
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          releaseDefinitionName: mycarrier-looptesting
+          filters: [TestCategory=LoopUITest]
+          resultsApiUrl: vault:QA/data/autotestresults_api#url
+          resultsApiKey: vault:DevOps/data/autotestresults_api/api#key
+    asserts:
+      - template: triggertestengine.yaml
+        failedTemplate:
+          errorPattern: "another scheduled definition of the application has the same name"
+
+  - it: leaves the scheduled definition out of the prod-tests ConfigMap of a prod canary Rollout
+    template: triggertestengine.yaml
+    release:
+      namespace: prod
+    set:
+      global.deploymentStrategy: canary
+      environment.name: prod
+      applications.web.deploymentType: rollout
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - matchRegex:
+          path: data["request.json"]
+          pattern: '"TestName": "uitests"'
+      - notMatchRegex:
+          path: data["request.json"]
+          pattern: looptest-prod
+
+  - it: renders only the CronJob, with the application's own vault key, on a prod canary Rollout whose definitions are all scheduled
+    release:
+      namespace: prod
+    set:
+      global.deploymentStrategy: canary
+      # The dark stage (on by default) runs tests-dark, which needs a definition without schedule.
+      global.strategy.canary.dark: false
+      environment.name: prod
+      applications.web.deploymentType: rollout
+      applications.web.testtrigger.apikey: vault:QA/data/own_testengine#key
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - template: triggertestengine.yaml
+        hasDocuments:
+          count: 0
+      - template: scheduledtriggertestengine.yaml
+        hasDocuments:
+          count: 1
+      - template: scheduledtriggertestengine.yaml
+        isKind:
+          of: CronJob
+
+  # TestEngine keys a loop's lease on StackName:EnvironmentName:TestName (MC.TestEngine #113). Two applications of one
+  # release send one StackName, so two scheduled definitions with one name and one environment would share a lease, and
+  # one loop would never run (its ticks get 409 loop_lease_held and exit 0).
+  - it: fails the render when two applications' scheduled definitions would share one TestEngine loop lease
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web2:
+        image:
+          registry: registry.example.com
+          repository: web2
+          tag: "26.46.1"
+        ports:
+          http: 8080
+        testtrigger:
+          apikey: vault:DevOps/data/testengine/api#encoded_header
+          testdefinitions:
+            - name: looptest-prod
+              schedule: "*/5 * * * *"
+              targetEnvironment: prodactive
+              containerImage: testing/mycarrier/frontend/constantloop
+              containerTag: 26.46.41549d4
+              secretId: vault:QA/data/app_auth#SecretId
+              filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "application 'web2': scheduled test definition 'looptest-prod' would share TestEngine's loop lease mycarrier-frontend:prodactive:looptest-prod with application 'web', scheduled test definition 'looptest-prod'"
+
+  - it: renders both CronJobs when the two applications' definitions run against different environments
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web2:
+        image:
+          registry: registry.example.com
+          repository: web2
+          tag: "26.46.1"
+        ports:
+          http: 8080
+        testtrigger:
+          apikey: vault:DevOps/data/testengine/api#encoded_header
+          testdefinitions:
+            - name: looptest-prod
+              schedule: "*/5 * * * *"
+              targetEnvironment: uat
+              containerImage: testing/mycarrier/frontend/constantloop
+              containerTag: 26.46.41549d4
+              secretId: vault:QA/data/app_auth#SecretId
+              filters: [TestCategory=LoopUITest]
+    asserts:
+      - hasDocuments:
+          count: 2
+
+  - it: takes the Vault auth of the CronJob and the hook from global.vault
+    set:
+      global.vault:
+        authMethod: jwt
+        path: labsauth
+        role: labs
+    asserts:
+      - template: scheduledtriggertestengine.yaml
+        equal:
+          path: spec.jobTemplate.metadata.annotations["vault.security.banzaicloud.io/vault-auth-method"]
+          value: jwt
+      - template: scheduledtriggertestengine.yaml
+        equal:
+          path: spec.jobTemplate.metadata.annotations["vault.security.banzaicloud.io/vault-path"]
+          value: labsauth
+      - template: scheduledtriggertestengine.yaml
+        equal:
+          path: spec.jobTemplate.metadata.annotations["vault.security.banzaicloud.io/vault-role"]
+          value: labs
+      - template: triggertestengine.yaml
+        equal:
+          path: metadata.annotations["vault.security.banzaicloud.io/vault-auth-method"]
+          value: jwt
+      - template: triggertestengine.yaml
+        equal:
+          path: metadata.annotations["vault.security.banzaicloud.io/vault-path"]
+          value: labsauth
+
+  - it: fails the render for a schedule that fires every minute
+    # splitDefinitions holds the check, and triggertestengine.yaml calls it first.
+    template: triggertestengine.yaml
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "* * * * *"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "scheduled test definition 'looptest-prod': schedule '.{9}' starts a loop run more often than every 5 minutes"
+
+  - it: fails the render for an @every schedule under 5 minutes
+    # splitDefinitions holds the check, and triggertestengine.yaml calls it first.
+    template: triggertestengine.yaml
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "@every 4m59s"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "schedule '@every 4m59s' starts a loop run more often than every 5 minutes"
+
+  - it: gives the CronJob's pod the RuntimeDefault seccomp profile
+    template: scheduledtriggertestengine.yaml
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.securityContext.seccompProfile.type
+          value: RuntimeDefault
+
+  - it: keeps the application's own seccomp profile on the CronJob's pod
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web.securityContext.seccompProfile:
+        type: Localhost
+        localhostProfile: profiles/curl.json
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.securityContext.seccompProfile
+          value:
+            type: Localhost
+            localhostProfile: profiles/curl.json
+
+  # targetEnvironment picks the cluster and namespace TestEngine runs the loop in (the Worker reads the prefix: prod,
+  # data, or the non-production cluster). A feature environment may not set it, and another cluster than the
+  # release's needs the chart's allow-list.
+  - it: fails the render for a scheduled definition with targetEnvironment in a feature environment
+    template: scheduledtriggertestengine.yaml
+    release:
+      namespace: feature14
+    set:
+      environment.name: feature14
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodactive
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "scheduled test definition 'looptest-prod' sets targetEnvironment 'prodactive' in the feature environment feature14"
+
+  - it: runs a feature environment's loop against its own namespace when it sets no targetEnvironment
+    template: scheduledtriggertestengine.yaml
+    release:
+      namespace: feature14
+    set:
+      environment.name: feature14
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest
+          schedule: "*/5 * * * *"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: '"EnvironmentName": "feature14"'
+
+  - it: fails the render for a targetEnvironment in another cluster that is not on the allow-list
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: prodpassive
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "sets targetEnvironment 'prodpassive', which runs its loop in the prod cluster, and the release's namespace uat is in the other cluster"
+
+  - it: fails the render for a targetEnvironment in the data cluster from uat
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: data-x
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "sets targetEnvironment 'data-x', which runs its loop in the data cluster"
+
+  - it: fails the render for a targetEnvironment that is not a namespace name
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "*/5 * * * *"
+          targetEnvironment: ProdActive
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "targetEnvironment.*does not match pattern"

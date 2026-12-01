@@ -19,7 +19,7 @@
 {{- define "helm.canary.tests.wanted" -}}
 {{- if eq (include "helm.canary.tests.listed" .) "true" -}}
   {{- $self := printf "%s-%s-tests" (toString .Values.environment.name) (include "helm.fullname" .) -}}
-  {{- include "helm.canary.tests.ownTemplate" (dict "context" . "name" "tests" "message" (printf "application '%s': its canary analysis runs the chart's tests AnalysisTemplate (global.strategy.canary.analysis.templates lists tests, or the explicit steps reference %s), which runs the application's testtrigger.testdefinitions through TestEngine, and it has none. Every template the analysis steps run must render for each canary Rollout application. Add applications.%s.testtrigger.testdefinitions, define a tests entry under applications.%s.analysisTemplates, or remove tests from global.strategy.canary.analysis.templates." .appName $self .appName .appName)) -}}
+  {{- include "helm.canary.tests.ownTemplate" (dict "context" . "name" "tests" "message" (printf "application '%s': its canary analysis runs the chart's tests AnalysisTemplate (global.strategy.canary.analysis.templates lists tests, or the explicit steps reference %s), which runs the application's testtrigger.testdefinitions through TestEngine, and it has none. Every template the analysis steps run must render for each canary Rollout application. Add applications.%s.testtrigger.testdefinitions, define a tests entry under applications.%s.analysisTemplates, or remove tests from global.strategy.canary.analysis.templates. Test definitions with schedule do not count: they run on their own CronJobs." .appName $self .appName .appName)) -}}
 {{- end -}}
 {{- end -}}
 
@@ -27,28 +27,33 @@
        (helm.canary.leader) of a canary Rollout release whose preset steps run the dark stage (coordinator.enabled and
        dark; an explicit steps list renders no dark stage), under the same conditions that make
        helm.canary.configuredSteps give the leader its tests-dark analysis step, in every environment, like tests. An
-       applications.<app>.analysisTemplates entry named tests-dark replaces it. A leader without
-       testtrigger.testdefinitions fails the render: the dark stage's analysis step references tests-dark, and Argo
+       applications.<app>.analysisTemplates entry named tests-dark replaces it. A leader without a
+       testtrigger.testdefinitions entry without schedule fails the render: the dark stage's analysis step references tests-dark, and Argo
        Rollouts leaves the Rollout InvalidSpec when it is missing. Followers get none. */ -}}
 {{- define "helm.canary.testsDark.wanted" -}}
 {{- if eq (include "helm.canary.enabled" .) "true" -}}
   {{- $cfg := include "helm.canary.config" . | fromJson -}}
   {{- if and (not $cfg.steps) $cfg.coordinator.enabled $cfg.dark (eq (include "helm.canary.leader" .) (toString .appName)) -}}
     {{- $self := printf "%s-%s-tests-dark" (toString .Values.environment.name) (include "helm.fullname" .) -}}
-    {{- include "helm.canary.tests.ownTemplate" (dict "context" . "name" "tests-dark" "message" (printf "application '%s': the dark stage runs the chart's tests-dark AnalysisTemplate (%s) on the leader, which runs the application's testtrigger.testdefinitions through TestEngine against the canary, and it has none. Add applications.%s.testtrigger.testdefinitions, define a tests-dark entry under applications.%s.analysisTemplates, or set global.strategy.canary.dark: false." .appName $self .appName .appName)) -}}
+    {{- include "helm.canary.tests.ownTemplate" (dict "context" . "name" "tests-dark" "message" (printf "application '%s': the dark stage runs the chart's tests-dark AnalysisTemplate (%s) on the leader, which runs the application's testtrigger.testdefinitions through TestEngine against the canary, and it has none. Add applications.%s.testtrigger.testdefinitions, define a tests-dark entry under applications.%s.analysisTemplates, or set global.strategy.canary.dark: false. Test definitions with schedule do not count: they run on their own CronJobs." .appName $self .appName .appName)) -}}
   {{- end -}}
 {{- end -}}
 {{- end -}}
 
 {{- /* "true" when the chart's own template of the given name (tests or tests-dark) renders for an application that runs
-       it: no applications.<app>.analysisTemplates entry of that name replaces it. Without testtrigger.testdefinitions
-       the render fails with the given message. Takes context (the application context), name and message. */ -}}
+       it: no applications.<app>.analysisTemplates entry of that name replaces it. Without a testtrigger.testdefinitions
+       entry without schedule the render fails with the given message. Takes context (the application context), name and message. */ -}}
 {{- define "helm.canary.tests.ownTemplate" -}}
 {{- $replaced := false -}}
 {{- range (.context.application.analysisTemplates | default list) }}{{ if eq (toString .name) $.name }}{{ $replaced = true }}{{ end }}{{ end -}}
 {{- if not $replaced -}}
   {{- $trigger := .context.application.testtrigger | default dict -}}
-  {{- if not (and (kindIs "map" $trigger) (get $trigger "testdefinitions")) -}}
+  {{- $split := dict -}}
+  {{- if kindIs "map" $trigger -}}
+    {{- include "helm.testtrigger.splitDefinitions" (dict "application" .context.application "appName" .context.appName "out" $split) -}}
+  {{- end -}}
+  {{- /* Scheduled test definitions (AQA-90) do not count: they never run in the canary run. */ -}}
+  {{- if not $split.plain -}}
     {{- fail .message -}}
   {{- end -}}
 true
@@ -145,7 +150,15 @@ true
        Stage); testTags do not change the Stage. Like the filter rule, the check runs only in prod-class
        environments, although TestEngine applies its rule wherever it accepts a canary (AQA-109 decision 1). */ -}}
 {{- define "helm.canary.tests.request" -}}
+{{- /* Scheduled test definitions (AQA-90) run on their own CronJobs, never in the canary run. */ -}}
+{{- $split := dict -}}
+{{- include "helm.testtrigger.splitDefinitions" (dict "application" .context.application "appName" .context.appName "out" $split) -}}
 {{- $ctx := .context -}}
+{{- if $split.scheduled -}}
+  {{- $ctx = dict -}}
+  {{- range $key, $value := .context }}{{ $_ := set $ctx $key $value }}{{ end -}}
+  {{- $_ := set $ctx "application" $split.application -}}
+{{- end -}}
 {{- $fullName := include "helm.fullname" $ctx -}}
 {{- $namespace := include "helm.namespace" $ctx -}}
 {{- /* The wording of the failures below: the run and the way out follow the template (name), the target Service follows the target. */ -}}
@@ -247,6 +260,13 @@ true
        application is the same as before. */ -}}
 {{- define "helm.canary.tests.jobSpec" -}}
 {{- $ctx := .context -}}
+{{- /* Scheduled test definitions (AQA-90, always v1) never run in the canary run: the request's escaping (its size
+       check names definitions) and its trigger version see only the others, as helm.canary.tests.request does. */ -}}
+{{- $split := dict -}}
+{{- include "helm.testtrigger.splitDefinitions" (dict "application" $ctx.application "appName" $ctx.appName "out" $split) -}}
+{{- $plainCtx := dict -}}
+{{- range $key, $value := $ctx }}{{ $_ := set $plainCtx $key $value }}{{ end -}}
+{{- $_ := set $plainCtx "application" $split.application -}}
 {{- $cfg := include "helm.canary.config" $ctx | fromJson -}}
 {{- $global := $ctx.Values.global | default dict -}}
 {{- $urlKey := ternary "dev_url" "url" (eq (toString (dig "argoEventsInstance" "" $global)) "argo-events-test") -}}
@@ -290,11 +310,13 @@ template:
         value: {{ include "helm.canary.tests.budgetSeconds" $ctx | quote }}
       - name: TESTS_REQUEST
         value: |-
-          {{- include "helm.testtrigger.commandSafeJson" (dict "json" (include "helm.canary.tests.request" (dict "context" $ctx "name" .name "target" .target "requestHeaders" .requestHeaders)) "application" $ctx.application "argoTemplate" true "encodeVaultInline" true) | nindent 10 }}
+          {{- include "helm.testtrigger.commandSafeJson" (dict "json" (include "helm.canary.tests.request" (dict "context" $ctx "name" .name "target" .target "requestHeaders" .requestHeaders)) "application" $split.application "argoTemplate" true "encodeVaultInline" true) | nindent 10 }}
       - name: TESTS_REMEDY
         value: {{ ternary "set global.strategy.canary.dark: false" "remove tests from global.strategy.canary.analysis.templates" (eq (toString .name) "tests-dark") | quote }}
-      {{- /* AQA-109: only for v2, so a filters-only application renders as before; the script's default is v1. */}}
-      {{- if eq (include "helm.testtrigger.version" $ctx) "v2" }}
+      {{- /* AQA-109: only for v2, so a filters-only application renders as before; the script's default is v1. The
+             version comes from the definitions the request sends ($plainCtx), so a v2 application with a scheduled
+             definition is not a v1/v2 mix here. */}}
+      {{- if eq (include "helm.testtrigger.version" $plainCtx) "v2" }}
       - name: TESTS_TRIGGER_VERSION
         value: v2
       {{- end }}

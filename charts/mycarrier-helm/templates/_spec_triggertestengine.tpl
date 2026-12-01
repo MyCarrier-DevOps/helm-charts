@@ -22,14 +22,20 @@
 {{- $defaultWebhookUrl := $.Values.global.testengineWebhookUrl | default (printf "vault:DevOps/data/testengine/api/v1#%s" $urlKey) }}
 {{- if dig "testtrigger" false .application }}
 {{- $triggerVersion := include "helm.testtrigger.version" . }}
+{{- /* A scheduled trigger's Job (AQA-90) leaves the cleanup to its CronJob's history limits: kube-linter's
+       job-ttl-seconds-after-finished, which chart-renderer runs, refuses ttlSecondsAfterFinished in a CronJob's Job. */}}
+{{- if not (dig "scheduledTrigger" "name" "" .) }}
 ttlSecondsAfterFinished: {{ dig "testtrigger" "ttlSecondsAfterFinished" 3600 .application }}
+{{- end }}
 activeDeadlineSeconds: {{ dig "testtrigger" "activeDeadlineSeconds" 300 .application }}
 backoffLimit: {{ dig "testtrigger" "backoffLimit" 0 .application }}
 {{- /* The pod keeps the application's standard labels except its identity: app.kubernetes.io/name and app become
        <fullName>-trigger. With the application's own values they matched its Service selector, so the trigger pod
        (no port, no readiness probe) could take the Service's traffic while it ran, and its PDB and HPA counted it. */}}
 {{- $podLabels := include "helm.labels.standard" . | fromYaml }}
-{{- $triggerName := printf "%s-trigger" (include "helm.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- /* A scheduled trigger's pod (AQA-90) takes its CronJob's name instead. */}}
+{{- $scheduled := dig "scheduledTrigger" "name" "" . }}
+{{- $triggerName := $scheduled | default (printf "%s-trigger" (include "helm.fullname" .) | trunc 63 | trimSuffix "-") }}
 {{- $_ := set $podLabels "app.kubernetes.io/name" $triggerName }}
 {{- $_ := set $podLabels "app" $triggerName }}
 template:
@@ -71,6 +77,9 @@ template:
           - /bin/sh
           - -c
           - |
+          {{- if $scheduled }}
+            {{- include "helm.testtrigger.scheduledScript" . | nindent 12 }}
+          {{- else }}
             set -u
             failed=0
           {{- if eq $triggerVersion "v2" }}
@@ -91,6 +100,7 @@ template:
               echo "ERROR: $failed TestEngine trigger call(s) failed — see above; exiting 0 to avoid ArgoCD sync retries" >&2
             fi
             exit 0
+          {{- end }}
         {{ include "helm.containerSecurityContext" . | indent 8 | trim }}
 {{- end }}
 {{- end }}
@@ -123,6 +133,10 @@ dict whose keys override the request and are absent for the other two callers: s
 entry per test definition, in order), tolerations (Tolerations of every definition, also when empty), and runKind,
 slipStep and requestHeaders (RunKind, SlipStep and RequestHeaders inside TestEnvironmentVariables, set only when not
 empty), and correlationId (CorrelationId, a string).
+A fourth caller, the scheduled trigger CronJob (scheduledtriggertestengine.yaml, AQA-90), passes an application whose
+testdefinitions hold only its scheduled definition and sets runKind loop and slipStep none, plus three keys of its own:
+environmentName and releaseId (EnvironmentName and ReleaseId, set only when not empty) and omitCorrelationId (true
+leaves CorrelationId out: TestEngine mints it for a loop run and refuses a caller's).
 */}}
 {{- define "helm.testtrigger.v1request" -}}
 {{- $run := .testRun | default dict }}
@@ -179,6 +193,9 @@ empty), and correlationId (CorrelationId, a string).
 {{- with $run.runKind }}{{- $_ := set $testEnv "RunKind" . }}{{- end }}
 {{- with $run.slipStep }}{{- $_ := set $testEnv "SlipStep" . }}{{- end }}
 {{- with $run.requestHeaders }}{{- $_ := set $testEnv "RequestHeaders" . }}{{- end }}
+{{- with $run.environmentName }}{{- $_ := set $testEnv "EnvironmentName" . }}{{- end }}
+{{- with $run.releaseId }}{{- $_ := set $testEnv "ReleaseId" . }}{{- end }}
+{{- if $run.omitCorrelationId }}{{- $_ := unset $testEnv "CorrelationId" }}{{- end }}
 {{- with index $env.byDefinition $index }}{{- $_ := set $testEnv "EnvVars" . }}{{- end }}
 {{- $test := dict "IsMonolith" false "TestName" .name "StackName" $stackname "ContainerImage" (.containerImage | default "") "ContainerTag" (.containerTag | default "") "HardenedSecurityContext" $hardenedSecurityContext "TestFilters" .filters "Tolerations" $tolerations "NodeAffinity" $nodeAffinity "UseDefaultNodeAffinity" $useDefaultNodeAffinity "SpreadAcrossNodes" $spreadAcrossNodes "PodResources" $podResources "TestEnvironmentVariables" $testEnv }}
 {{- $tests = append $tests $test }}
@@ -259,6 +276,159 @@ change both together.
 {{- if ne (empty $def.resultsApiUrl) (empty $def.resultsApiKey) }}
   {{- fail (printf "test definition '%s' of '%s': resultsApiKey and resultsApiUrl go together; set both or neither, since the test container uploads results only when both are set" $def.name .fullName) }}
 {{- end }}
+{{- end }}
+
+{{/*
+helm.testtrigger.splitDefinitions: separates an application's scheduled test definitions (a schedule set, AQA-90) from
+its plain ones. Takes dict "application" <application map> "appName" <name> "out" <a dict to fill>, and sets in out:
+plain (the definitions without schedule, in order), scheduled (the ones with schedule) and application (the application
+itself when none is scheduled, so its renders do not change; else a copy whose testtrigger.testdefinitions are only the
+plain ones). The PostSync hook, the prod-tests ConfigMap and the canary tests run the plain definitions only; each
+scheduled one becomes its own CronJob (scheduledtriggertestengine.yaml).
+A scheduled definition fails the render when (testtrigger.enableV1: false already fails every application, DEVOPS-629):
+  - it sets testEnvironmentTag, testTags or multiRun: true (AQA-38's v2 keys): loop runs are v1-only (D19);
+  - its name is not a DNS label (it names the CronJob), or another scheduled definition has the same name;
+  - its schedule fires more often than every 5 minutes (helm.testtrigger.scheduleTooFrequent);
+  - testtrigger.apikey is unset or is not a vault: reference. The CronJob sends the key as it is (no shared-key
+    default, so no loop uses the shared key unless its author sets it), and a literal key would sit in the CronJob.
+*/}}
+{{- define "helm.testtrigger.splitDefinitions" -}}
+{{- $appName := .appName }}
+{{- $plain := list }}
+{{- $scheduled := list }}
+{{- $names := dict }}
+{{- range $definition := dig "testtrigger" "testdefinitions" list .application }}
+  {{- if not $definition.schedule }}
+    {{- $plain = append $plain $definition }}
+  {{- else }}
+    {{- $name := toString $definition.name }}
+    {{- $where := printf "application '%s': scheduled test definition '%s'" $appName $name }}
+    {{- range $key := list "testEnvironmentTag" "testTags" "multiRun" }}
+      {{- if get $definition $key }}
+        {{- fail (printf "%s sets %s. Loop runs are v1-only: they run the definition's filters, never a test environment tag, test tags or multi-run. Remove %s, or remove schedule from the definition." $where $key $key) }}
+      {{- end }}
+    {{- end }}
+    {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $name) }}
+      {{- fail (printf "%s: the name of a scheduled definition names its CronJob, so it must be lowercase letters, digits and '-', starting and ending with a letter or digit." $where) }}
+    {{- end }}
+    {{- if hasKey $names $name }}
+      {{- fail (printf "%s: another scheduled definition of the application has the same name, and each one names its own CronJob. Give each scheduled definition its own name." $where) }}
+    {{- end }}
+    {{- if include "helm.testtrigger.scheduleTooFrequent" (toString $definition.schedule) }}
+      {{- fail (printf "%s: schedule '%s' starts a loop run more often than every 5 minutes. Each tick asks TestEngine for a loop run, and a run of a UI suite takes minutes, so a shorter interval only adds refused ticks. Use an interval of 5 minutes or more, for example */5 * * * * or @every 5m." $where (toString $definition.schedule)) }}
+    {{- end }}
+    {{- $_ := set $names $name true }}
+    {{- $scheduled = append $scheduled $definition }}
+  {{- end }}
+{{- end }}
+{{- $application := .application }}
+{{- if $scheduled }}
+  {{- if not (hasPrefix "vault:" (toString (dig "testtrigger" "apikey" "" .application))) }}
+    {{- fail (printf "application '%s': its scheduled test definitions need testtrigger.apikey set to a vault: reference. A scheduled definition's CronJob sends the key as it is, so without one every tick is refused with 401, and a literal key would sit in the CronJob. Set applications.%s.testtrigger.apikey to vault:DevOps/data/testengine/api#encoded_header (the shared key) or to your own vault: reference." $appName $appName) }}
+  {{- end }}
+  {{- $application = deepCopy .application }}
+  {{- $_ := set $application.testtrigger "testdefinitions" $plain }}
+{{- end }}
+{{- $_ := set .out "plain" $plain }}
+{{- $_ := set .out "scheduled" $scheduled }}
+{{- $_ := set .out "application" $application }}
+{{- end }}
+
+{{/*
+helm.testtrigger.clusterClass: the cluster TestEngine's Worker runs a run of the given EnvironmentName in, from its
+lowercased prefix (MC.TestEngine TestEngine.Worker/pkg/worker/process.go): "prod" (production), "data" (data) or
+"other" (the cluster of the non-production environments).
+*/}}
+{{- define "helm.testtrigger.clusterClass" -}}
+{{- $name := lower (toString .) }}
+{{- if hasPrefix "prod" $name }}prod{{ else if hasPrefix "data" $name }}data{{ else }}other{{ end }}
+{{- end }}
+
+{{/*
+helm.testtrigger.loopTargetAllowList: the targetEnvironment values a scheduled definition may name in another cluster
+than its release's (a JSON list). prodactive is the production environment loops test from uat. A new entry is a chart
+change, so it is reviewed.
+*/}}
+{{- define "helm.testtrigger.loopTargetAllowList" -}}
+["prodactive"]
+{{- end }}
+
+{{/*
+helm.testtrigger.scheduleTooFrequent: "true" when a scheduled definition's schedule fires more often than every 5
+minutes. Takes the schedule string. It reads the forms the API server accepts:
+  - @every <duration>: the duration (Go units h, m, s, ms, us, µs, ns, summed) is under 300 seconds;
+  - a macro (@hourly and longer): never;
+  - five fields: the minute field is a bare asterisk, an asterisk or a range A-B stepped by N under 5, a range A-B
+    without a step, or a list of more than 12 minutes (one hour at a 5-minute interval).
+Other minute forms (a single minute, a minute stepped by N, a short list) fire at most every 5 minutes on average,
+and pass.
+*/}}
+{{- define "helm.testtrigger.scheduleTooFrequent" -}}
+{{- $s := trim . }}
+{{- if hasPrefix "@every" $s }}
+  {{- $seconds := 0.0 }}
+  {{- range $part := regexFindAll "[0-9]+(\\.[0-9]+)?(h|ms|us|µs|ns|m|s)" (trimPrefix "@every" $s) -1 }}
+    {{- $unit := regexFind "(h|ms|us|µs|ns|m|s)$" $part }}
+    {{- $factor := get (dict "h" 3600.0 "m" 60.0 "s" 1.0 "ms" 0.001 "us" 0.000001 "µs" 0.000001 "ns" 0.000000001) $unit }}
+    {{- $seconds = addf $seconds (mulf (float64 (trimSuffix $unit $part)) $factor) }}
+  {{- end }}
+  {{- if lt $seconds 300.0 }}true{{ end }}
+{{- else if not (hasPrefix "@" $s) }}
+  {{- $minute := first (regexSplit "\\s+" $s -1) }}
+  {{- if or (eq $minute "*") (regexMatch "^(\\*|[0-9]+-[0-9]+)/[1-4]$" $minute) (regexMatch "^[0-9]+-[0-9]+$" $minute) (gt (len (splitList "," $minute)) 12) }}true{{ end }}
+{{- end }}
+{{- end }}
+
+{{/*
+helm.testtrigger.loopLeaseDetail: the text that tells TestEngine's lease 409 apart from its other 409s (a slip-claim
+refusal, a retry-case state). TestEngine answers 409 with this lease detail when the previous run of the same loop
+still holds the loop lease (MC.TestEngine, AQA-87 R7). The scheduled trigger script matches it, lowercase, anywhere in
+the lowercased answer body. It is the code that starts AQA-87's lease 409 detail ("loop_lease_held: a run of this
+loop is in flight; nothing was dispatched", MC.TestEngine#113). If that code changes, change it here only (the script and .github/scripts/test_scheduled_trigger_check.py read it from here).
+*/}}
+{{- define "helm.testtrigger.loopLeaseDetail" -}}
+loop_lease_held
+{{- end }}
+
+{{/*
+helm.testtrigger.scheduledScript: the shell script of a scheduled trigger's Job (AQA-90). Takes the scheduled
+trigger's context: the application context whose application holds only the scheduled definition, with .testRun for
+the loop request (helm.testtrigger.v1request). It posts the one loop test to TestEngine's v1 trigger and, unlike the
+PostSync hook (which always exits 0 so Argo CD does not retry the sync), it fails the Job on anything but a started
+run, so a missed tick shows as a failed Job: 200 and the lease 409 (helm.testtrigger.loopLeaseDetail) exit 0; any
+other status, other 409s included, or no answer exits 1. It prints the answer body and status, never the key (curl
+names the TestEngine host when it cannot connect). The body goes through helm.testtrigger.commandSafeJson like the
+hook's, and is assigned to payload outside any $(...): kubelet reads $(...) up to its first ) as one variable name and
+leaves that span as it is, so a $$ inside it would reach TestEngine doubled (as in helm.testtrigger.v2curls).
+*/}}
+{{- define "helm.testtrigger.scheduledScript" -}}
+set -u
+lease={{ include "helm.testtrigger.loopLeaseDetail" . | squote }}
+payload='{{ include "helm.testtrigger.commandSafeJson" (dict "json" (include "helm.testtrigger.v1request" .) "application" .application "argoTemplate" false) }}'
+out=$(curl -sS --max-time 60 -w '\nHTTP_STATUS:%{http_code}' \
+-X POST \
+-H "Content-Type: application/json" \
+-H "Authorization: $TESTENGINE_APIKEY" \
+-d "$payload" "$TESTENGINEHOOK_URL") || {
+  rc=$?
+  echo "ERROR: TestEngine trigger failed (curl exit $rc): this tick started no run" >&2
+  exit 1
+}
+status=${out##*HTTP_STATUS:}
+body=${out%HTTP_STATUS:*}
+printf '%s\n' "$body"
+echo "TestEngine HTTP status: $status"
+case "$status:$(printf '%s' "$body" | tr 'A-Z' 'a-z')" in
+  200:*)
+    exit 0
+    ;;
+  409:*"$lease"*)
+    echo "The previous run of this loop still holds its lease: this tick is skipped"
+    exit 0
+    ;;
+esac
+echo "ERROR: TestEngine answered HTTP $status: this tick started no run" >&2
+exit 1
 {{- end }}
 
 {{/*

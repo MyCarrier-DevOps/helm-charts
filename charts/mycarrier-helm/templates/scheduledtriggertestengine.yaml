@@ -1,0 +1,99 @@
+{{- /* Scheduled test definitions (AQA-90): each testtrigger.testdefinitions entry with a schedule renders as its own
+       CronJob that asks TestEngine for a loop run, in place of joining the PostSync hook (triggertestengine.yaml). Its
+       Job is the hook's Job (helm.specs.testenginehook) with its own script (helm.testtrigger.scheduledScript), and its
+       request is the hook's request (helm.testtrigger.v1request) for that one definition: RunKind loop, SlipStep none,
+       no CorrelationId, EnvironmentName = targetEnvironment (default: the namespace), ReleaseId = containerTag.
+       The checks on scheduled definitions are in helm.testtrigger.splitDefinitions. */ -}}
+{{- $globalCtx := dict -}}
+{{- /* CronJob names already rendered, across applications: <fullName>-<name> of applications "a" (definition "b-x")
+       and "a-b" (definition "x") is the same name, and the second CronJob would replace the first. */ -}}
+{{- $cronJobs := dict -}}
+{{- /* TestEngine's loop leases already claimed, across applications: TestEngine keys a loop's lease on
+       StackName:EnvironmentName:TestName (MC.TestEngine #113), and two applications of one release send the same
+       StackName (global.appStack). Two definitions with one key would share a lease: while one loop runs, the other's
+       ticks get 409 loop_lease_held, exit 0, and its loop never runs. */ -}}
+{{- $leases := dict -}}
+{{- range $appName, $appValues := .Values.applications }}
+{{- if $appValues.testtrigger }}
+{{- $split := dict }}
+{{- include "helm.testtrigger.splitDefinitions" (dict "application" $appValues "appName" $appName "out" $split) }}
+{{- if $split.scheduled }}
+{{- if not $globalCtx }}{{ $globalCtx = include "helm.context" $ | fromJson }}{{ end }}
+{{- $appContext := merge (dict "appName" $appName "application" $appValues "ctx" $globalCtx) $ }}
+{{- $namespace := include "helm.namespace" $appContext }}
+{{- $fullName := include "helm.fullname" $appContext }}
+{{- range $definition := $split.scheduled }}
+{{- /* A CronJob name has at most 52 characters (its Jobs add 11). A longer one keeps 43 and a hash of the whole name. */}}
+{{- $name := printf "%s-%s" $fullName $definition.name }}
+{{- if gt (len $name) 52 }}
+{{- $name = printf "%s-%s" ($name | trunc 43 | trimSuffix "-") (sha256sum $name | trunc 8) }}
+{{- end }}
+{{- with get $cronJobs $name }}
+{{- fail (printf "application '%s': scheduled test definition '%s' names its CronJob %s, the name of the CronJob of %s. Rename one of the two definitions." $appName (toString $definition.name) $name .) }}
+{{- end }}
+{{- $_ := set $cronJobs $name (printf "application '%s', scheduled test definition '%s'" $appName (toString $definition.name)) }}
+{{- $environmentName := $definition.targetEnvironment | default $namespace }}
+{{- /* targetEnvironment picks where the loop runs: TestEngine's Worker takes the cluster from the EnvironmentName's
+       prefix (prod: production, data: data) and the lowercased name as the namespace. So a feature environment (whose
+       values are copies of another environment's, one per branch) may not set it, and a target in another cluster than
+       the release's needs to be on the allow-list (helm.testtrigger.loopTargetAllowList). */}}
+{{- with $definition.targetEnvironment }}
+{{- $where := printf "application '%s': scheduled test definition '%s'" $appName (toString $definition.name) }}
+{{- if hasPrefix "feature" (toString $.Values.environment.name) }}
+{{- fail (printf "%s sets targetEnvironment '%s' in the feature environment %s. A feature environment's values are copied per branch, so each copy would start its own loop, with its branch's test image, against that environment. Remove targetEnvironment in feature environments (the loop then runs against the feature namespace), or remove schedule." $where (toString .) (toString $.Values.environment.name)) }}
+{{- end }}
+{{- $targetClass := include "helm.testtrigger.clusterClass" (toString .) }}
+{{- if and (ne $targetClass (include "helm.testtrigger.clusterClass" $namespace)) (not (has (lower (toString .)) (include "helm.testtrigger.loopTargetAllowList" . | fromJsonArray))) }}
+{{- fail (printf "%s sets targetEnvironment '%s', which runs its loop in the %s cluster, and the release's namespace %s is in the %s cluster. A loop runs in another cluster only for a target on the chart's allow-list (%s). Use one of those, or a target in the release's own cluster." $where (toString .) $targetClass $namespace (include "helm.testtrigger.clusterClass" $namespace) (include "helm.testtrigger.loopTargetAllowList" . | fromJsonArray | join ", ")) }}
+{{- end }}
+{{- end }}
+{{- $lease := printf "%s:%s:%s" (toString $.Values.global.appStack) (toString $environmentName) (toString $definition.name) }}
+{{- with get $leases $lease }}
+{{- fail (printf "application '%s': scheduled test definition '%s' would share TestEngine's loop lease %s with %s: both send the same StackName, EnvironmentName and TestName. While one loop runs, the other's ticks are refused with 409 loop_lease_held and exit 0, so its loop never runs. Rename one of the two definitions, or give them different targetEnvironment values." $appName (toString $definition.name) $lease .) }}
+{{- end }}
+{{- $_ := set $leases $lease (printf "application '%s', scheduled test definition '%s'" $appName (toString $definition.name)) }}
+{{- $application := deepCopy $appValues }}
+{{- $_ := set $application.testtrigger "testdefinitions" (list $definition) }}
+{{- /* The pod runs on every tick: it gets the RuntimeDefault seccomp profile unless the application sets its own. */}}
+{{- $securityContext := $application.securityContext | default dict }}
+{{- if not (hasKey $securityContext "seccompProfile") }}
+{{- $_ := set $securityContext "seccompProfile" (dict "type" "RuntimeDefault") }}
+{{- end }}
+{{- $_ := set $application "securityContext" $securityContext }}
+{{- $run := dict "runKind" "loop" "slipStep" "none" "omitCorrelationId" true "environmentName" $environmentName "releaseId" (toString $definition.containerTag) }}
+{{- $triggerContext := merge (dict "application" $application "testRun" $run "scheduledTrigger" (dict "name" $name)) $appContext }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  namespace: {{ $namespace }}
+  annotations:
+    {{- /* kube-linter, chart-renderer's render check, wants a liveness probe on every container. chart-renderer ignores the
+           PostSync hook's file by name, not this one, and refuses the render of a CronJob without this mark
+           (as cronjob.yaml's entries carry; .github/scripts/test_scheduled_trigger_kubelinter.sh). */}}
+    ignore-check.kube-linter.io/no-liveness-probe: "the container runs to completion as a Job; there is nothing to probe"
+  labels:
+    {{ include "helm.labels.dependencies" $appContext | indent 4 | trim }}
+    {{ include "helm.labels.standard" $appContext | indent 4 | trim }}
+    {{ include "helm.labels.version" $appContext | indent 4 | trim }}
+spec:
+  schedule: {{ $definition.schedule | quote }}
+  suspend: {{ $definition.suspend | default false }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  {{- /* The chart's CronJob defaults, as cronjobs[] entries use: the Job sets no ttlSecondsAfterFinished (kube-linter's
+         job-ttl-seconds-after-finished), so these keep the last finished Jobs, and the last failed tick stays visible. */}}
+  successfulJobsHistoryLimit: {{ $globalCtx.chartDefaults.cronjob.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $globalCtx.chartDefaults.cronjob.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      annotations:
+        {{- /* global.vault (authMethod, path, role) chooses the Vault auth, as for every workload (labs: jwt at labsauth). */}}
+        {{ include "helm.annotations.vault" (dict "Values" (dict "global" $.Values.global)) | indent 8 | trim }}
+    spec:
+      {{ include "helm.specs.testenginehook" $triggerContext | indent 6 | trim }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

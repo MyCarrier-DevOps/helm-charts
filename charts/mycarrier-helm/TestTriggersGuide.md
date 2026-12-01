@@ -2,7 +2,7 @@
 
 ## Overview
 
-Test triggers are configured in the Helm values files (e.g., `values.dev.yaml`, `values.prod.yaml`) and are processed by the Helm templates to create Kubernetes jobs that execute test triggers. For each application, all of its test definitions are bundled into a single curl call to the test engine API with a `{"Tests": [...]}` payload. Each application can have its own configuration of test triggers with their respective test definitions.
+Test triggers are configured in the Helm values files (e.g., `values.dev.yaml`, `values.prod.yaml`) and are processed by the Helm templates to create Kubernetes jobs that execute test triggers. For each application, all of its test definitions without `schedule` are bundled into a single curl call to the test engine API with a `{"Tests": [...]}` payload. Each application can have its own configuration of test triggers with their respective test definitions. A definition with `schedule` runs on its own CronJob instead (see [Scheduled definitions](#scheduled-definitions-schedule-loop-runs)).
 
 ### ArgoCD Integration
 
@@ -21,6 +21,7 @@ In prod, an application with `deploymentType: rollout` (without `migratingToRoll
 - rollout-watch runs only on the canary release path, and the chart follows the same property: a prod Rollout in a `rolling` or unset repository runs no canary steps and keeps its PostSync hook.
 - The chart renders the ConfigMap `<fullName>-prod-tests` in the application's namespace, labelled `mycarrier.tech/correlationId`. Its key `request.json` holds the same TestEngine v1 request the hook sends (one template renders both, with no `SlipStep`), and rollout-watch posts it to TestEngine's v1 trigger. rollout-watch posts only to TestEngine's v1 trigger until it reads the ConfigMap's `version` key (DEVOPS-613), and v1 refuses a v2 request with a `422`, so for now a prod canary Rollout whose test definitions set `testEnvironmentTag` fails the render: keep `filters` in its prod values. Once rollout-watch reads `version`, the chart can render `request.json` with the v2 request and a second key, `version: v2`, so rollout-watch posts it to `/v2/trigger`; without `version` the request is v1.
 - `apikey` must be `vault:DevOps/data/testengine/api#encoded_header` or unset, and `global.testengineWebhookUrl` must not be set: rollout-watch posts with the shared key and its own URL, so the render fails instead of ignoring them.
+- Definitions with `schedule` stay out of the ConfigMap (see [Scheduled definitions](#scheduled-definitions-schedule-loop-runs)). When every definition is scheduled, no ConfigMap renders and the rules above do not apply; `apikey` must then be a `vault:` reference, as for any scheduled definition.
 
 Other environments, Deployments, StatefulSets, migrating Rollouts and Rollouts whose property is not `canary` keep the PostSync hook.
 
@@ -34,7 +35,7 @@ and each analysis step runs a Job that sends the same request as the hook (v1, o
 `http` Service port, and the run keeps its path; another host or port fails the render), `RunKind: canary` and `SlipStep: none` inside `TestEnvironmentVariables`, and
 `Tolerations: []`. `apikey` must be unset (the shared key) or a `vault:` reference. The Job polls TestEngine's `GET /v1/runs/{id}` and exits 0 only when
 the run passes, so a failing suite aborts the canary. The hook and the prod-tests ConfigMap do not change. Every canary
-Rollout application needs `testdefinitions` where `tests` is listed, and TestEngine must run with `RUN_KINDS_ENABLED=true`. See
+Rollout application needs a `testdefinitions` entry without `schedule` where `tests` is listed, and TestEngine must run with `RUN_KINDS_ENABLED=true`. See
 the stack-values guidance (Rollouts, Analysis) for the timeout (`analysis.tests.timeout`, default `7m`, plus
 `analysis.tests.startupSeconds`, default `120`), the canary budget and the barrier window. A Rollout
 whose property is not `canary` ignores `tests`: it renders no tests template and runs none of its checks.
@@ -122,7 +123,7 @@ applications:
 | Parameter | Description | Required | Default | Example |
 |-----------|-------------|----------|---------|---------|
 | `activeDeadlineSeconds` | Maximum time in seconds that the test job can run before being terminated | No | `"300"` | `"300"` |
-| `apikey` | API key for the test engine, can be a direct value or a vault reference | Yes | None | `"vault:Secrets/data/path/to/secret#apikey"` |
+| `apikey` | API key for the test engine, can be a direct value or a vault reference; must be a `vault:` reference when any test definition has `schedule` | Yes | None | `"vault:Secrets/data/path/to/secret#apikey"` |
 | `backoffLimit` | Number of retries for the test job in case of failure | No | `0` | `0` |
 | `resources` | Resource requests and limits for the test job pod | No | See below* | See example below |
 | `ttlSecondsAfterFinished` | Time in seconds to keep the job after it finishes | No | `"3600"` | `"3600"` |
@@ -167,6 +168,9 @@ Each test definition under `testdefinitions` supports the following parameters:
 | `spreadAcrossNodes` | Whether to spread test pods across nodes. Accepts boolean or string. | No | `true` | `false` |
 | `hardenedSecurityContext` | Run test pods with a hardened security context (non-root, read-only rootfs). Accepts boolean or string; set `false` to opt out. | No | `true` | `false` |
 | `podResources` | Resource requests and limits for test pods scheduled by the test engine | No | See below** | See example below |
+| `schedule` | Cron schedule: the definition gets its own CronJob that asks TestEngine for a loop run, and leaves the hook, the prod-tests ConfigMap and the canary tests. See [Scheduled definitions](#scheduled-definitions-schedule-loop-runs) | No | None (runs with the hook) | `"*/5 * * * *"` |
+| `suspend` | With `schedule` only: suspends the definition's CronJob | No | `false` | `true` |
+| `targetEnvironment` | With `schedule` only: the `EnvironmentName` of the loop run, the environment its tests run against. No `:` | No | The namespace | `"prodactive"` |
 
 *Default tolerations:
 ```yaml
@@ -339,6 +343,59 @@ applications:
 ```
 Explanation: This configuration creates one test trigger Job per application: one Job for `api` and one Job for `internal-api`. Each Job sends a single curl POST to the test engine API whose payload bundles all of that application's test definitions in a `Tests` array — so the `api` Job's payload contains two test entries and the `internal-api` Job's payload contains one. The `api` Job has custom resource requirements and the first test definition specifies a custom service address.
 
+## Scheduled definitions (`schedule`, loop runs)
+
+A test definition with `schedule` (AQA-90) runs on that schedule instead of after each deploy. The chart renders it as
+its own CronJob `<fullName>-<name>` (a name over 52 characters keeps 43 and a hash), which posts a TestEngine v1
+request for that one definition with `RunKind: loop` and `SlipStep: none`, no `CorrelationId`, `EnvironmentName` set to
+`targetEnvironment` (default: the namespace) and `ReleaseId` set to `containerTag`. TestEngine must run with
+`RUN_KINDS_ENABLED=true`. The definition leaves the PostSync hook, the prod-tests ConfigMap and the canary `tests` runs;
+the other definitions keep them.
+
+```yaml
+testtrigger:
+  apikey: vault:DevOps/data/testengine/api#encoded_header
+  testdefinitions:
+    - name: looptest-prod
+      schedule: "*/5 * * * *"
+      targetEnvironment: prodactive
+      containerImage: testing/mycarrier/frontend/constantloop
+      containerTag: 26.46.41549d4
+      secretId: vault:QA/data/app_auth#SecretId
+      filters: [TestCategory=LoopUITest]
+```
+
+### Rules (checked at render)
+
+- `apikey` must be a `vault:` reference: the CronJob sends it as it is, with no shared-key default.
+- `name` must be a DNS label, unique among the application's scheduled definitions, and the CronJob name must not
+  match one of another application's scheduled definitions.
+- No two scheduled definitions of the release may send the same `global.appStack`, environment (`targetEnvironment`
+  or the namespace) and `name`: TestEngine keys a loop's lease on those three, so one of the two loops would never run
+  (its ticks get the lease `409` and exit 0). The render cannot see another release with the same stack, environment
+  and name, so keep those unique across releases too.
+- v1 only: no `testEnvironmentTag`, `testTags` or `multiRun: true`.
+- `targetEnvironment` is a namespace name (lowercase letters, digits and `-`). It picks where the loop runs:
+  TestEngine's Worker takes the cluster from its prefix (`prod`, `data`, or the non-production cluster) and the
+  namespace from the name. A feature environment may not set it (its values are copied per branch, so each copy would
+  start its own loop with its branch's image), and a target in another cluster than the release's must be on the
+  chart's allow-list, `prodactive` (the production environment loops test from uat).
+- `schedule` has the shape of five fields, a macro such as `@hourly`, or `@every <duration>`. The API server checks the
+  field values when Argo CD applies the CronJob, so `99 * * * *` fails the sync, not the render.
+- `schedule` fires at most every 5 minutes: an every-minute minute field (`*`, a step under 5, a range without a
+  step) and `@every` under `5m` fail the render.
+- A canary Rollout with `tests` in its analysis, and the release's leader when the dark stage is on (the default),
+  needs a definition without `schedule`: the `tests` and `tests-dark` templates run only those. Followers run no
+  `tests-dark`.
+
+### What the CronJob does
+
+Each tick posts the request once (`concurrencyPolicy: Forbid`, a 60-second curl timeout). A `200` exits 0, and so does a
+`409` whose body contains `loop_lease_held`: a loop of that test is already running. Any other answer, or no
+answer, exits 1. The CronJob keeps the last 3 successful and the last failed Job. No `timeZone` is set, so the schedule
+runs in the time zone of the cluster's kube-controller-manager. The pod gets the `RuntimeDefault` seccomp profile
+unless the application sets its own, and its Vault auth follows `global.vault`, as for every workload.
+
 ## Tag-based runs (`testEnvironmentTag`, v2 trigger)
 
 A test definition can name a **test environment tag** instead of a `filters` list (AQA-38). The hook, and the canary
@@ -378,7 +435,8 @@ The render fails, naming the application, the test definition and the field, whe
 - the tag or a test tag has a character other than letters, digits, `_`, `.` and `-`, is longer than 100 characters, or
   (the tag) has no letter or digit; or there are more than 10 `testTags`;
 - some definitions of an application set `testEnvironmentTag` and others do not. All definitions of an application use the
-  same trigger: two triggers are two batches, and two batches of one deployment write its tests step twice;
+  same trigger: two triggers are two batches, and two batches of one deployment write its tests step twice. A definition
+  with `schedule` does not count: it is always v1 and runs on its own CronJob;
 - the application's canary `tests` or `tests-dark` template renders in a prod-class environment and the tag's Stage
   starts with `preprod` (see Test definitions in canary analysis);
 - the application is a Rollout in prod with no PostSync hook (a `canary` repository, see above): rollout-watch posts
@@ -413,14 +471,14 @@ Because every definition of an application uses the same trigger, such an applic
    `filters` in prod values there, because the render fails for a tag on a prod canary Rollout). An older chart
    version does not know `testEnvironmentTag` and would send no filter, which runs every test.
 3. In one change, replace `filters` with `testEnvironmentTag` (and `testTags` if needed) on every test definition of the
-   application.
+   application without `schedule`. A scheduled definition keeps `filters`: it is v1 only.
 
 **Rollback:** put `filters` back in place of the tag. Do the same if TestEngine switches v2 off: the hook then logs the
 switched-off `ERROR:` line and runs no tests until `filters` are back.
 
 ## Environment variables for test pods (`env`)
 
-`env` sets environment variables on the test container that TestEngine starts for a test definition. They reach TestEngine as `TestEnvironmentVariables.EnvVars` in every request the chart renders: the PostSync hook (v1 or v2 body), the `<fullName>-prod-tests` ConfigMap and the canary `TESTS_REQUEST`. The field is omitted when there are no variables.
+`env` sets environment variables on the test container that TestEngine starts for a test definition. They reach TestEngine as `TestEnvironmentVariables.EnvVars` in every request the chart renders: the PostSync hook (v1 or v2 body), the `<fullName>-prod-tests` ConfigMap, the canary `TESTS_REQUEST` and the CronJob of a scheduled definition. The field is omitted when there are no variables.
 
 ```yaml
 applications:
@@ -493,7 +551,7 @@ The canary request also encodes `${` as `$\u007b` (the JSON escape, which decode
 
 2. **Test Filters**: The `filters` array allows you to specify which tests to run. If no filters are provided (empty array), all tests in the container will be executed.
 
-3. **Multiple Test Definitions**: You can define multiple test definitions under a single `testtrigger` configuration, each with its own container image, tag, and filters. All test definitions for one application are bundled into a single curl POST to the test engine API; the request body is `{"Tests": [...]}` containing each definition as an entry.
+3. **Multiple Test Definitions**: You can define multiple test definitions under a single `testtrigger` configuration, each with its own container image, tag, and filters. All test definitions without `schedule` for one application are bundled into a single curl POST to the test engine API; the request body is `{"Tests": [...]}` containing each definition as an entry.
 
 4. **Application-Specific Tests**: Each application in your deployment can have its own `testtrigger` configuration, allowing for application-specific tests.
 

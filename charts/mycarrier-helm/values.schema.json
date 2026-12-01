@@ -518,7 +518,7 @@
               },
               "enableV1": {
                 "type": ["boolean", "null"],
-                "description": "Optional; unset or null means true, the default and the only value that renders: all test definitions are bundled into a single curl POST with a {\"Tests\":[...]} payload sent to TestEngine's v1 trigger (or its v2 trigger for test definitions with testEnvironmentTag). false fails the render for every application (DEVOPS-629): it selected one call per test definition to TestEngine's legacy POST /trigger, which is removed (DEVOPS-623). Remove the key or set it to true.",
+                "description": "Optional; unset or null means true, the default and the only value that renders: all test definitions without schedule are bundled into a single curl POST with a {\"Tests\":[...]} payload sent to TestEngine's v1 trigger (or its v2 trigger for test definitions with testEnvironmentTag). false fails the render for every application (DEVOPS-629): it selected one call per test definition to TestEngine's legacy POST /trigger, which is removed (DEVOPS-623). Remove the key or set it to true.",
                 "default": true
               },
               "env": {
@@ -562,7 +562,7 @@
                     "testEnvironmentTag": {
                       "type": "string",
                       "minLength": 1,
-                      "description": "AQA-38: the test environment tag (a TestCategory in the test code) of the tests to run, sent to TestEngine's v2 trigger (/v2/trigger) in place of filters; they run in one Job, reported under Stage = the tag. Letters, digits, '_', '.' and '-' only, at most 100 characters, with at least one letter or digit. Set either filters or testEnvironmentTag, not both; every test definition of an application uses the same trigger, and a tag needs testtrigger.enableV1: true. The render checks these rules. See TestTriggersGuide.md."
+                      "description": "AQA-38: the test environment tag (a TestCategory in the test code) of the tests to run, sent to TestEngine's v2 trigger (/v2/trigger) in place of filters; they run in one Job, reported under Stage = the tag. Letters, digits, '_', '.' and '-' only, at most 100 characters, with at least one letter or digit. Set either filters or testEnvironmentTag, not both; every test definition of an application uses the same trigger (a definition with schedule does not count: it is always v1), and a tag needs testtrigger.enableV1: true. The render checks these rules. See TestTriggersGuide.md."
                     },
                     "testTags": {
                       "type": "array",
@@ -579,6 +579,23 @@
                     "serviceAddress": {
                       "type": "string",
                       "description": "Optional service address for the test to target"
+                    },
+                    "schedule": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^(@(yearly|annually|monthly|weekly|daily|midnight|hourly)|@every\\s+\\S+|\\S+(\\s+\\S+){4})$",
+                      "description": "Cron schedule (AQA-90). The schema checks only its shape: five fields, a macro such as @hourly, or @every followed by a duration; the API server checks the field values when Argo CD applies the CronJob, so a value such as '99 * * * *' fails the sync, not the render. A definition with a schedule renders as its own CronJob <fullName>-<name> that asks TestEngine's v1 trigger for a loop run (RunKind loop, SlipStep none, no CorrelationId, ReleaseId = containerTag) on that schedule, and leaves the PostSync hook, the prod-tests ConfigMap and the canary tests. Fires at most every 5 minutes. Needs enableV1 (not false), testtrigger.apikey set to a vault: reference, a DNS-label name, a CronJob name no other application's scheduled definition has, no other scheduled definition of the release with the same name and environment (they would share TestEngine's loop lease), and none of testEnvironmentTag, testTags or multiRun: true, or the render fails. Runs in the kube-controller-manager's time zone (no timeZone is set). serviceAddress is sent but not used."
+                    },
+                    "suspend": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Suspends the CronJob of a scheduled definition (schedule set); ignored without schedule."
+                    },
+                    "targetEnvironment": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                      "maxLength": 63,
+                      "description": "EnvironmentName of a scheduled definition's loop run, the environment its tests run against (for example prodactive); defaults to the namespace. Ignored without schedule. A namespace name (lowercase letters, digits and '-'; so no ':', which TestEngine's lease key joins the names with): TestEngine runs the loop in the cluster its prefix names (prod, data, or the non-production one) and in the namespace it names. Not allowed in a feature environment, and a target in another cluster than the release's must be on the chart's allow-list (prodactive)."
                     },
                     "additionalEnvVars": {
                       "type": "string",
