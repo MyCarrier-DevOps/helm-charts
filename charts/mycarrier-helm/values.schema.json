@@ -518,7 +518,7 @@
               },
               "enableV1": {
                 "type": ["boolean", "null"],
-                "description": "Optional; unset or null means true, the default and the only value that renders: all test definitions are bundled into a single curl POST with a {\"Tests\":[...]} payload sent to TestEngine's v1 trigger (or its v2 trigger for test definitions with testEnvironmentTag). false fails the render for every application (DEVOPS-629): it selected one call per test definition to TestEngine's legacy POST /trigger, which is removed (DEVOPS-623). Remove the key or set it to true.",
+                "description": "Optional; unset or null means true, the default and the only value that renders: all test definitions without schedule are bundled into a single curl POST with a {\"Tests\":[...]} payload sent to TestEngine's v1 trigger (or its v2 trigger for test definitions with testEnvironmentTag). false fails the render for every application (DEVOPS-629): it selected one call per test definition to TestEngine's legacy POST /trigger, which is removed (DEVOPS-623). Remove the key or set it to true.",
                 "default": true
               },
               "env": {
@@ -562,7 +562,7 @@
                     "testEnvironmentTag": {
                       "type": "string",
                       "minLength": 1,
-                      "description": "AQA-38: the test environment tag (a TestCategory in the test code) of the tests to run, sent to TestEngine's v2 trigger (/v2/trigger) in place of filters; they run in one Job, reported under Stage = the tag. Letters, digits, '_', '.' and '-' only, at most 100 characters, with at least one letter or digit. Set either filters or testEnvironmentTag, not both; every test definition of an application uses the same trigger, and a tag needs testtrigger.enableV1: true. The render checks these rules. See TestTriggersGuide.md."
+                      "description": "AQA-38: the test environment tag (a TestCategory in the test code) of the tests to run, sent to TestEngine's v2 trigger (/v2/trigger) in place of filters; they run in one Job, reported under Stage = the tag. Letters, digits, '_', '.' and '-' only, at most 100 characters, with at least one letter or digit. Set either filters or testEnvironmentTag, not both; every test definition of an application uses the same trigger (a definition with schedule does not count: it is always v1), and a tag needs testtrigger.enableV1: true. The render checks these rules. See TestTriggersGuide.md."
                     },
                     "testTags": {
                       "type": "array",

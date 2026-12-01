@@ -1395,7 +1395,7 @@ applications:
 - `filters` (not empty) and `testEnvironmentTag` on one definition.
 - `testTags` or `multiRun: true` without `testEnvironmentTag`.
 - A tag or test tag with characters other than letters, digits, `_`, `.` and `-`, over 100 characters, or (the tag) without a letter or digit; more than 10 `testTags`.
-- Some definitions of an application with `testEnvironmentTag` and others without: all of an application's definitions use the same trigger.
+- Some definitions of an application with `testEnvironmentTag` and others without: all of an application's definitions use the same trigger. A definition with `schedule` does not count: it is always v1 and runs on its own CronJob.
 - On an application whose canary `tests` or `tests-dark` template renders in a prod-class environment (the namespace contains `prod` and not `preprod`): a `testEnvironmentTag` whose Stage starts with `preprod`. The Stage is the tag after TestEngine's clean-up (characters outside `A-Za-z0-9-` become `-`, runs of `-` collapse, `-` trimmed at both ends), compared without case. The chart checks this only in prod-class environments; TestEngine applies the same rule in every class its `CANARY_ENV_CLASSES` lists (`prod` by default), so in another listed class such a tag or filter renders and then fails the analysis with a `422`.
 - More than 4 definitions of one application with `multiRun: true`, where its canary `tests` or `tests-dark` template renders: TestEngine's `/v2/trigger` answers 422 to more than 4 per request. The PostSync hook does not check this; it gets the 422 and logs an `ERROR:` line, so keep `multiRun: true` on at most 4 definitions there too.
 - `testEnvironmentTag` on a Rollout in prod whose repository's `deployment-strategy` is `canary` (no PostSync hook): rollout-watch posts its prod-tests request to TestEngine's v1 trigger only until DEVOPS-613, so keep `filters` in that application's prod values.
@@ -1501,7 +1501,7 @@ applications:
 | `activeDeadlineSeconds` | Max trigger job runtime in seconds | `"300"` |
 | `ttlSecondsAfterFinished` | Job cleanup delay in seconds | `"3600"` |
 | `apikey` | TestEngine API key (vault ref) | Required |
-| `enableV1` | Leave it unset (unset or `null` means `true`). `true` (the only value that renders): one request with every test definition to TestEngine's v1 trigger, or its v2 trigger with `testEnvironmentTag`. `false` fails the render for every application: TestEngine's legacy API is removed (DEVOPS-623/629) | `true` |
+| `enableV1` | Leave it unset (unset or `null` means `true`). `true` (the only value that renders): one request with every test definition without `schedule` to TestEngine's v1 trigger, or its v2 trigger with `testEnvironmentTag`. `false` fails the render for every application: TestEngine's legacy API is removed (DEVOPS-623/629) | `true` |
 | `backoffLimit` | Retry count on failure | `0` |
 | `resources` | Resource requests/limits for the trigger job pod | `100m`/`128Mi` requests, `500m`/`256Mi` limits |
 | `env` | Environment variables for every test definition's test container: a map of names to quoted strings. See [Test pod environment variables](#test-pod-environment-variables-env) | Not set |

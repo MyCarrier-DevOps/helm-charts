@@ -2,7 +2,7 @@
 
 ## Overview
 
-Test triggers are configured in the Helm values files (e.g., `values.dev.yaml`, `values.prod.yaml`) and are processed by the Helm templates to create Kubernetes jobs that execute test triggers. For each application, all of its test definitions are bundled into a single curl call to the test engine API with a `{"Tests": [...]}` payload. Each application can have its own configuration of test triggers with their respective test definitions.
+Test triggers are configured in the Helm values files (e.g., `values.dev.yaml`, `values.prod.yaml`) and are processed by the Helm templates to create Kubernetes jobs that execute test triggers. For each application, all of its test definitions without `schedule` are bundled into a single curl call to the test engine API with a `{"Tests": [...]}` payload. Each application can have its own configuration of test triggers with their respective test definitions. A definition with `schedule` runs on its own CronJob instead (see [Scheduled definitions](#scheduled-definitions-schedule-loop-runs)).
 
 ### ArgoCD Integration
 
@@ -123,7 +123,7 @@ applications:
 | Parameter | Description | Required | Default | Example |
 |-----------|-------------|----------|---------|---------|
 | `activeDeadlineSeconds` | Maximum time in seconds that the test job can run before being terminated | No | `"300"` | `"300"` |
-| `apikey` | API key for the test engine, can be a direct value or a vault reference | Yes | None | `"vault:Secrets/data/path/to/secret#apikey"` |
+| `apikey` | API key for the test engine, can be a direct value or a vault reference; must be a `vault:` reference when any test definition has `schedule` | Yes | None | `"vault:Secrets/data/path/to/secret#apikey"` |
 | `backoffLimit` | Number of retries for the test job in case of failure | No | `0` | `0` |
 | `resources` | Resource requests and limits for the test job pod | No | See below* | See example below |
 | `ttlSecondsAfterFinished` | Time in seconds to keep the job after it finishes | No | `"3600"` | `"3600"` |
@@ -424,7 +424,8 @@ The render fails, naming the application, the test definition and the field, whe
 - the tag or a test tag has a character other than letters, digits, `_`, `.` and `-`, is longer than 100 characters, or
   (the tag) has no letter or digit; or there are more than 10 `testTags`;
 - some definitions of an application set `testEnvironmentTag` and others do not. All definitions of an application use the
-  same trigger: two triggers are two batches, and two batches of one deployment write its tests step twice;
+  same trigger: two triggers are two batches, and two batches of one deployment write its tests step twice. A definition
+  with `schedule` does not count: it is always v1 and runs on its own CronJob;
 - the application's canary `tests` or `tests-dark` template renders in a prod-class environment and the tag's Stage
   starts with `preprod` (see Test definitions in canary analysis);
 - the application is a Rollout in prod with no PostSync hook (a `canary` repository, see above): rollout-watch posts
@@ -459,14 +460,14 @@ Because every definition of an application uses the same trigger, such an applic
    `filters` in prod values there, because the render fails for a tag on a prod canary Rollout). An older chart
    version does not know `testEnvironmentTag` and would send no filter, which runs every test.
 3. In one change, replace `filters` with `testEnvironmentTag` (and `testTags` if needed) on every test definition of the
-   application.
+   application without `schedule`. A scheduled definition keeps `filters`: it is v1 only.
 
 **Rollback:** put `filters` back in place of the tag. Do the same if TestEngine switches v2 off: the hook then logs the
 switched-off `ERROR:` line and runs no tests until `filters` are back.
 
 ## Environment variables for test pods (`env`)
 
-`env` sets environment variables on the test container that TestEngine starts for a test definition. They reach TestEngine as `TestEnvironmentVariables.EnvVars` in every request the chart renders: the PostSync hook (v1 or v2 body), the `<fullName>-prod-tests` ConfigMap and the canary `TESTS_REQUEST`. The field is omitted when there are no variables.
+`env` sets environment variables on the test container that TestEngine starts for a test definition. They reach TestEngine as `TestEnvironmentVariables.EnvVars` in every request the chart renders: the PostSync hook (v1 or v2 body), the `<fullName>-prod-tests` ConfigMap, the canary `TESTS_REQUEST` and the CronJob of a scheduled definition. The field is omitted when there are no variables.
 
 ```yaml
 applications:
@@ -539,7 +540,7 @@ The canary request also encodes `${` as `$\u007b` (the JSON escape, which decode
 
 2. **Test Filters**: The `filters` array allows you to specify which tests to run. If no filters are provided (empty array), all tests in the container will be executed.
 
-3. **Multiple Test Definitions**: You can define multiple test definitions under a single `testtrigger` configuration, each with its own container image, tag, and filters. All test definitions for one application are bundled into a single curl POST to the test engine API; the request body is `{"Tests": [...]}` containing each definition as an entry.
+3. **Multiple Test Definitions**: You can define multiple test definitions under a single `testtrigger` configuration, each with its own container image, tag, and filters. All test definitions without `schedule` for one application are bundled into a single curl POST to the test engine API; the request body is `{"Tests": [...]}` containing each definition as an entry.
 
 4. **Application-Specific Tests**: Each application in your deployment can have its own `testtrigger` configuration, allowing for application-specific tests.
 
