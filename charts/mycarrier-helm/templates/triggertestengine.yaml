@@ -80,7 +80,9 @@ metadata:
     argocd.argoproj.io/sync-wave: "1000"
     argocd.argoproj.io/hook: PostSync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded,HookFailed
-    {{ include "helm.annotations.vault" . | indent 4 | trim }}
+    {{- /* global.vault (authMethod, path, role) chooses the Vault auth, as for every workload (labs: jwt at labsauth);
+           "." here is the application, which has no .Values, so the auth was always the default. */}}
+    {{ include "helm.annotations.vault" (dict "Values" (dict "global" $.Values.global)) | indent 4 | trim }}
 spec:
   {{ include "helm.specs.testenginehook" $appContext | indent 2 | trim }}
 {{- end }}

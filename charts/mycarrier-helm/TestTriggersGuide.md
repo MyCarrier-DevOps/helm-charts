@@ -370,10 +370,16 @@ testtrigger:
 - `apikey` must be a `vault:` reference: the CronJob sends it as it is, with no shared-key default.
 - `name` must be a DNS label, unique among the application's scheduled definitions, and the CronJob name must not
   match one of another application's scheduled definitions.
+- No two scheduled definitions of the release may send the same `global.appStack`, environment (`targetEnvironment`
+  or the namespace) and `name`: TestEngine keys a loop's lease on those three, so one of the two loops would never run
+  (its ticks get the lease `409` and exit 0). The render cannot see another release with the same stack, environment
+  and name, so keep those unique across releases too.
 - v1 only: no `testEnvironmentTag`, `testTags` or `multiRun: true`.
 - `targetEnvironment` has no `:` (TestEngine joins the loop's names with it).
 - `schedule` has the shape of five fields, a macro such as `@hourly`, or `@every <duration>`. The API server checks the
   field values when Argo CD applies the CronJob, so `99 * * * *` fails the sync, not the render.
+- `schedule` fires at most every 5 minutes: an every-minute minute field (`*`, a step under 5, a range without a
+  step) and `@every` under `5m` fail the render.
 - A canary Rollout with `tests` in its analysis, and the release's leader when the dark stage is on (the default),
   needs a definition without `schedule`: the `tests` and `tests-dark` templates run only those. Followers run no
   `tests-dark`.
@@ -383,7 +389,8 @@ testtrigger:
 Each tick posts the request once (`concurrencyPolicy: Forbid`, a 60-second curl timeout). A `200` exits 0, and so does a
 `409` whose body contains `loop_lease_held`: a loop of that test is already running. Any other answer, or no
 answer, exits 1. The CronJob keeps the last 3 successful and the last failed Job. No `timeZone` is set, so the schedule
-runs in the time zone of the cluster's kube-controller-manager.
+runs in the time zone of the cluster's kube-controller-manager. The pod gets the `RuntimeDefault` seccomp profile
+unless the application sets its own, and its Vault auth follows `global.vault`, as for every workload.
 
 ## Tag-based runs (`testEnvironmentTag`, v2 trigger)
 

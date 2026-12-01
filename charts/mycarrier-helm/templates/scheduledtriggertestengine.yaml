@@ -8,6 +8,11 @@
 {{- /* CronJob names already rendered, across applications: <fullName>-<name> of applications "a" (definition "b-x")
        and "a-b" (definition "x") is the same name, and the second CronJob would replace the first. */ -}}
 {{- $cronJobs := dict -}}
+{{- /* TestEngine's loop leases already claimed, across applications: TestEngine keys a loop's lease on
+       StackName:EnvironmentName:TestName (MC.TestEngine #113), and two applications of one release send the same
+       StackName (global.appStack). Two definitions with one key would share a lease: while one loop runs, the other's
+       ticks get 409 loop_lease_held, exit 0, and its loop never runs. */ -}}
+{{- $leases := dict -}}
 {{- range $appName, $appValues := .Values.applications }}
 {{- if $appValues.testtrigger }}
 {{- $split := dict }}
@@ -27,9 +32,21 @@
 {{- fail (printf "application '%s': scheduled test definition '%s' names its CronJob %s, the name of the CronJob of %s. Rename one of the two definitions." $appName (toString $definition.name) $name .) }}
 {{- end }}
 {{- $_ := set $cronJobs $name (printf "application '%s', scheduled test definition '%s'" $appName (toString $definition.name)) }}
+{{- $environmentName := $definition.targetEnvironment | default $namespace }}
+{{- $lease := printf "%s:%s:%s" (toString $.Values.global.appStack) (toString $environmentName) (toString $definition.name) }}
+{{- with get $leases $lease }}
+{{- fail (printf "application '%s': scheduled test definition '%s' would share TestEngine's loop lease %s with %s: both send the same StackName, EnvironmentName and TestName. While one loop runs, the other's ticks are refused with 409 loop_lease_held and exit 0, so its loop never runs. Rename one of the two definitions, or give them different targetEnvironment values." $appName (toString $definition.name) $lease .) }}
+{{- end }}
+{{- $_ := set $leases $lease (printf "application '%s', scheduled test definition '%s'" $appName (toString $definition.name)) }}
 {{- $application := deepCopy $appValues }}
 {{- $_ := set $application.testtrigger "testdefinitions" (list $definition) }}
-{{- $run := dict "runKind" "loop" "slipStep" "none" "omitCorrelationId" true "environmentName" ($definition.targetEnvironment | default $namespace) "releaseId" (toString $definition.containerTag) }}
+{{- /* The pod runs on every tick: it gets the RuntimeDefault seccomp profile unless the application sets its own. */}}
+{{- $securityContext := $application.securityContext | default dict }}
+{{- if not (hasKey $securityContext "seccompProfile") }}
+{{- $_ := set $securityContext "seccompProfile" (dict "type" "RuntimeDefault") }}
+{{- end }}
+{{- $_ := set $application "securityContext" $securityContext }}
+{{- $run := dict "runKind" "loop" "slipStep" "none" "omitCorrelationId" true "environmentName" $environmentName "releaseId" (toString $definition.containerTag) }}
 {{- $triggerContext := merge (dict "application" $application "testRun" $run "scheduledTrigger" (dict "name" $name)) $appContext }}
 ---
 apiVersion: batch/v1
@@ -58,7 +75,8 @@ spec:
   jobTemplate:
     metadata:
       annotations:
-        {{ include "helm.annotations.vault" $appValues | indent 8 | trim }}
+        {{- /* global.vault (authMethod, path, role) chooses the Vault auth, as for every workload (labs: jwt at labsauth). */}}
+        {{ include "helm.annotations.vault" (dict "Values" (dict "global" $.Values.global)) | indent 8 | trim }}
     spec:
       {{ include "helm.specs.testenginehook" $triggerContext | indent 6 | trim }}
 {{- end }}

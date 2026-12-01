@@ -288,6 +288,7 @@ scheduled one becomes its own CronJob (scheduledtriggertestengine.yaml).
 A scheduled definition fails the render when (testtrigger.enableV1: false already fails every application, DEVOPS-629):
   - it sets testEnvironmentTag, testTags or multiRun: true (AQA-38's v2 keys): loop runs are v1-only (D19);
   - its name is not a DNS label (it names the CronJob), or another scheduled definition has the same name;
+  - its schedule fires more often than every 5 minutes (helm.testtrigger.scheduleTooFrequent);
   - testtrigger.apikey is unset or is not a vault: reference. The CronJob sends the key as it is (no shared-key
     default, so no loop uses the shared key unless its author sets it), and a literal key would sit in the CronJob.
 */}}
@@ -313,6 +314,9 @@ A scheduled definition fails the render when (testtrigger.enableV1: false alread
     {{- if hasKey $names $name }}
       {{- fail (printf "%s: another scheduled definition of the application has the same name, and each one names its own CronJob. Give each scheduled definition its own name." $where) }}
     {{- end }}
+    {{- if include "helm.testtrigger.scheduleTooFrequent" (toString $definition.schedule) }}
+      {{- fail (printf "%s: schedule '%s' starts a loop run more often than every 5 minutes. Each tick asks TestEngine for a loop run, and a run of a UI suite takes minutes, so a shorter interval only adds refused ticks. Use an interval of 5 minutes or more, for example */5 * * * * or @every 5m." $where (toString $definition.schedule)) }}
+    {{- end }}
     {{- $_ := set $names $name true }}
     {{- $scheduled = append $scheduled $definition }}
   {{- end }}
@@ -328,6 +332,32 @@ A scheduled definition fails the render when (testtrigger.enableV1: false alread
 {{- $_ := set .out "plain" $plain }}
 {{- $_ := set .out "scheduled" $scheduled }}
 {{- $_ := set .out "application" $application }}
+{{- end }}
+
+{{/*
+helm.testtrigger.scheduleTooFrequent: "true" when a scheduled definition's schedule fires more often than every 5
+minutes. Takes the schedule string. It reads the forms the API server accepts:
+  - @every <duration>: the duration (Go units h, m, s, ms, us, µs, ns, summed) is under 300 seconds;
+  - a macro (@hourly and longer): never;
+  - five fields: the minute field is a bare asterisk, an asterisk or a range A-B stepped by N under 5, a range A-B
+    without a step, or a list of more than 12 minutes (one hour at a 5-minute interval).
+Other minute forms (a single minute, a minute stepped by N, a short list) fire at most every 5 minutes on average,
+and pass.
+*/}}
+{{- define "helm.testtrigger.scheduleTooFrequent" -}}
+{{- $s := trim . }}
+{{- if hasPrefix "@every" $s }}
+  {{- $seconds := 0.0 }}
+  {{- range $part := regexFindAll "[0-9]+(\\.[0-9]+)?(h|ms|us|µs|ns|m|s)" (trimPrefix "@every" $s) -1 }}
+    {{- $unit := regexFind "(h|ms|us|µs|ns|m|s)$" $part }}
+    {{- $factor := get (dict "h" 3600.0 "m" 60.0 "s" 1.0 "ms" 0.001 "us" 0.000001 "µs" 0.000001 "ns" 0.000000001) $unit }}
+    {{- $seconds = addf $seconds (mulf (float64 (trimSuffix $unit $part)) $factor) }}
+  {{- end }}
+  {{- if lt $seconds 300.0 }}true{{ end }}
+{{- else if not (hasPrefix "@" $s) }}
+  {{- $minute := first (regexSplit "\\s+" $s -1) }}
+  {{- if or (eq $minute "*") (regexMatch "^(\\*|[0-9]+-[0-9]+)/[1-4]$" $minute) (regexMatch "^[0-9]+-[0-9]+$" $minute) (gt (len (splitList "," $minute)) 12) }}true{{ end }}
+{{- end }}
 {{- end }}
 
 {{/*

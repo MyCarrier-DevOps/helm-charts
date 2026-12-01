@@ -598,3 +598,130 @@ tests:
       - template: scheduledtriggertestengine.yaml
         isKind:
           of: CronJob
+
+  # TestEngine keys a loop's lease on StackName:EnvironmentName:TestName (MC.TestEngine #113). Two applications of one
+  # release send one StackName, so two scheduled definitions with one name and one environment would share a lease, and
+  # one loop would never run (its ticks get 409 loop_lease_held and exit 0).
+  - it: fails the render when two applications' scheduled definitions would share one TestEngine loop lease
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web2:
+        image:
+          registry: registry.example.com
+          repository: web2
+          tag: "26.46.1"
+        ports:
+          http: 8080
+        testtrigger:
+          apikey: vault:DevOps/data/testengine/api#encoded_header
+          testdefinitions:
+            - name: looptest-prod
+              schedule: "*/5 * * * *"
+              targetEnvironment: prodactive
+              containerImage: testing/mycarrier/frontend/constantloop
+              containerTag: 26.46.41549d4
+              secretId: vault:QA/data/app_auth#SecretId
+              filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "application 'web2': scheduled test definition 'looptest-prod' would share TestEngine's loop lease mycarrier-frontend:prodactive:looptest-prod with application 'web', scheduled test definition 'looptest-prod'"
+
+  - it: renders both CronJobs when the two applications' definitions run against different environments
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web2:
+        image:
+          registry: registry.example.com
+          repository: web2
+          tag: "26.46.1"
+        ports:
+          http: 8080
+        testtrigger:
+          apikey: vault:DevOps/data/testengine/api#encoded_header
+          testdefinitions:
+            - name: looptest-prod
+              schedule: "*/5 * * * *"
+              targetEnvironment: prodpassive
+              containerImage: testing/mycarrier/frontend/constantloop
+              containerTag: 26.46.41549d4
+              secretId: vault:QA/data/app_auth#SecretId
+              filters: [TestCategory=LoopUITest]
+    asserts:
+      - hasDocuments:
+          count: 2
+
+  - it: takes the Vault auth of the CronJob and the hook from global.vault
+    set:
+      global.vault:
+        authMethod: jwt
+        path: labsauth
+        role: labs
+    asserts:
+      - template: scheduledtriggertestengine.yaml
+        equal:
+          path: spec.jobTemplate.metadata.annotations["vault.security.banzaicloud.io/vault-auth-method"]
+          value: jwt
+      - template: scheduledtriggertestengine.yaml
+        equal:
+          path: spec.jobTemplate.metadata.annotations["vault.security.banzaicloud.io/vault-path"]
+          value: labsauth
+      - template: scheduledtriggertestengine.yaml
+        equal:
+          path: spec.jobTemplate.metadata.annotations["vault.security.banzaicloud.io/vault-role"]
+          value: labs
+      - template: triggertestengine.yaml
+        equal:
+          path: metadata.annotations["vault.security.banzaicloud.io/vault-auth-method"]
+          value: jwt
+      - template: triggertestengine.yaml
+        equal:
+          path: metadata.annotations["vault.security.banzaicloud.io/vault-path"]
+          value: labsauth
+
+  - it: fails the render for a schedule that fires every minute
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "* * * * *"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "scheduled test definition 'looptest-prod': schedule '.{9}' starts a loop run more often than every 5 minutes"
+
+  - it: fails the render for an @every schedule under 5 minutes
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web.testtrigger.testdefinitions:
+        - name: looptest-prod
+          schedule: "@every 4m59s"
+          containerImage: testing/mycarrier/frontend/constantloop
+          containerTag: 26.46.41549d4
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=LoopUITest]
+    asserts:
+      - failedTemplate:
+          errorPattern: "schedule '@every 4m59s' starts a loop run more often than every 5 minutes"
+
+  - it: gives the CronJob's pod the RuntimeDefault seccomp profile
+    template: scheduledtriggertestengine.yaml
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.securityContext.seccompProfile.type
+          value: RuntimeDefault
+
+  - it: keeps the application's own seccomp profile on the CronJob's pod
+    template: scheduledtriggertestengine.yaml
+    set:
+      applications.web.securityContext.seccompProfile:
+        type: Localhost
+        localhostProfile: profiles/curl.json
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.securityContext.seccompProfile
+          value:
+            type: Localhost
+            localhostProfile: profiles/curl.json
