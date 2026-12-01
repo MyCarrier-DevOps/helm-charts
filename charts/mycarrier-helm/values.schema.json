@@ -11,6 +11,51 @@
           "type": "string",
           "description": "The application stack name, used for naming resources and grouping applications"
         },
+        "vault": {
+          "type": "object",
+          "description": "Overrides of the bank-vaults Vault auth annotations (vault-auth-method, vault-path, vault-role) on every pod. For a cluster that does not authenticate with azure at clusterauth as appcluster; labs uses jwt at labsauth. A key left empty keeps its default.",
+          "additionalProperties": false,
+          "properties": {
+            "authMethod": {
+              "type": "string",
+              "default": "",
+              "description": "Vault auth method. Empty keeps azure."
+            },
+            "path": {
+              "type": "string",
+              "default": "",
+              "description": "Vault auth mount path. Empty keeps clusterauth."
+            },
+            "role": {
+              "type": "string",
+              "default": "",
+              "description": "Vault role. Empty keeps appcluster."
+            }
+          }
+        },
+        "projectedToken": {
+          "type": "object",
+          "description": "Opt-in projected service-account token, mounted read-only in every application container of a workload, job, cronjob or statefulset (volume labs-projected-token), for application code that exchanges it with an external service. Nothing renders while audience is empty.",
+          "additionalProperties": false,
+          "properties": {
+            "audience": {
+              "type": "string",
+              "default": "",
+              "description": "Audience of the token. Empty adds no token."
+            },
+            "mountPath": {
+              "type": "string",
+              "default": "/var/run/secrets/labs/token",
+              "description": "Directory the token is mounted at; the token is the file token in it."
+            },
+            "expirationSeconds": {
+              "type": "integer",
+              "minimum": 600,
+              "default": 3600,
+              "description": "Lifetime of the token in seconds, at least 600 (the Kubernetes minimum). The kubelet refreshes the token before it expires."
+            }
+          }
+        },
         "strategy": {
           "type": "object",
           "description": "Release-wide rollout strategy settings.",
@@ -3014,7 +3059,7 @@
     },
     "dependencyDeployments": {
       "type": "object",
-      "description": "Dependencies deployed in-cluster alongside the stack, for internal tools. Product applications use the shared services (global.dependencies).",
+      "description": "Dependencies deployed in-cluster alongside the stack, for internal tools and for labs POCs. Other product applications use the shared services (global.dependencies).",
       "additionalProperties": false,
       "properties": {
         "mongodb": {
@@ -3031,6 +3076,17 @@
               "type": "integer",
               "minimum": 1,
               "description": "Replica set members. Defaults to 3 in production and 1 elsewhere."
+            },
+            "image": {
+              "type": "object",
+              "description": "The MongoDB server image. For a cluster that cannot pull through the Harbor proxy (labs).",
+              "additionalProperties": false,
+              "properties": {
+                "repository": {
+                  "type": "string",
+                  "description": "Repository of the server image, which is pulled as <repository>:<version>-ubi8. Empty keeps the Harbor proxy default, harbor.mycarrier.tech/quay-proxy/mongodb/mongodb-community-server. Set quay.io/mongodb/mongodb-community-server to pull from Quay directly."
+                }
+              }
             },
             "version": {
               "type": "string",

@@ -117,6 +117,9 @@ jobTemplate:
               - name: tmp-dir
                 mountPath: /tmp
               {{ include "helm.otel.volumeMounts" . | indent 14 | trim }}
+              {{- if include "helm.projectedToken.enabled" $ }}
+              {{ include "helm.projectedToken.volumeMount" $ | indent 14 | trim }}
+              {{- end }}
               {{- if $.Values.secrets.mounted }}
               {{ include "helm.secretVolumeMounts" $ | indent 14 | trim -}}
               {{- end }}
@@ -133,6 +136,9 @@ jobTemplate:
           - name: tmp-dir
             emptyDir: {}
           {{ include "helm.otel.volumes" . | indent 10 | trim }}
+          {{- if include "helm.projectedToken.enabled" $ }}
+          {{ include "helm.projectedToken.volume" $ | indent 10 | trim }}
+          {{- end }}
           {{- if $.Values.secrets.mounted }}
           {{ include "helm.secretVolumes" $ | indent 10 | trim -}}
           {{- end }}

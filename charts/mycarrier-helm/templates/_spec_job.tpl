@@ -108,6 +108,9 @@ template:
           - name: tmp-dir
             mountPath: /tmp
           {{ include "helm.otel.volumeMounts" . | indent 10 | trim }}
+          {{- if include "helm.projectedToken.enabled" $ }}
+          {{ include "helm.projectedToken.volumeMount" $ | indent 10 | trim }}
+          {{- end }}
           {{- if $.Values.secrets.mounted }}
           {{ include "helm.secretVolumeMounts" $ | indent 10 | trim -}}
           {{- end }}
@@ -124,6 +127,9 @@ template:
       - name: tmp-dir
         emptyDir: {}
       {{ include "helm.otel.volumes" . | indent 6 | trim }}
+      {{- if include "helm.projectedToken.enabled" $ }}
+      {{ include "helm.projectedToken.volume" $ | indent 6 | trim }}
+      {{- end }}
       {{- if $.Values.secrets.mounted }}
       {{ include "helm.secretVolumes" $ | indent 6 | trim -}}
       {{- end }}

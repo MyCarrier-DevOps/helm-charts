@@ -1,0 +1,109 @@
+suite: global.projectedToken (projected service-account token)
+templates:
+  - deployment.yaml
+  - jobs.yaml
+  - cronjob.yaml
+  - statefulset.yaml
+set:
+  global: { appStack: test-stack, language: csharp }
+  environment.name: "dev"
+  applications.test-app-api.deploymentType: deployment
+  applications.test-app-api.isFrontend: false
+  applications.test-app-api.image.registry: "myregistry.example.com"
+  applications.test-app-api.image.repository: "mycarrier/test-app-api"
+  applications.test-app-api.image.tag: "1.0.0"
+  applications.test-app-api.ports.http: 8080
+tests:
+  - it: renders no projected volume by default
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          content: {name: labs-projected-token}
+          count: 1
+          any: true
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 2
+      - lengthEqual:
+          path: spec.template.spec.containers[0].volumeMounts
+          count: 2
+
+  - it: projects a service-account token with the audience, mounted read-only at the default path
+    template: deployment.yaml
+    set:
+      global.projectedToken.audience: snowflake-labs
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[2].name
+          value: labs-projected-token
+      - equal:
+          path: spec.template.spec.volumes[2].projected.sources[0].serviceAccountToken.audience
+          value: snowflake-labs
+      - equal:
+          path: spec.template.spec.volumes[2].projected.sources[0].serviceAccountToken.expirationSeconds
+          value: 3600
+      - equal:
+          path: spec.template.spec.volumes[2].projected.sources[0].serviceAccountToken.path
+          value: token
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: labs-projected-token, mountPath: /var/run/secrets/labs/token, readOnly: true}
+
+  - it: takes the mount path and expiry from global.projectedToken
+    template: deployment.yaml
+    set:
+      global.projectedToken.audience: snowflake-labs
+      global.projectedToken.mountPath: /var/run/secrets/custom
+      global.projectedToken.expirationSeconds: 7200
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[2].projected.sources[0].serviceAccountToken.expirationSeconds
+          value: 7200
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: labs-projected-token, mountPath: /var/run/secrets/custom, readOnly: true}
+
+  - it: projects the token into a statefulset
+    template: statefulset.yaml
+    set:
+      global.projectedToken.audience: snowflake-labs
+      applications.test-app-api.deploymentType: statefulset
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: labs-projected-token, mountPath: /var/run/secrets/labs/token, readOnly: true}
+      - equal:
+          path: spec.template.spec.volumes[2].projected.sources[0].serviceAccountToken.audience
+          value: snowflake-labs
+
+  - it: projects the token into a job
+    template: jobs.yaml
+    set:
+      global.projectedToken.audience: snowflake-labs
+      jobs:
+        - name: migrate
+          image: {registry: "myregistry.example.com", repository: "mycarrier/migrate", tag: "1.0.0"}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: labs-projected-token, mountPath: /var/run/secrets/labs/token, readOnly: true}
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: labs-projected-token, projected: {sources: [{serviceAccountToken: {audience: snowflake-labs, expirationSeconds: 3600, path: token}}]}}
+
+  - it: projects the token into a cronjob
+    template: cronjob.yaml
+    set:
+      global.projectedToken.audience: snowflake-labs
+      cronjobs:
+        - name: nightly
+          schedule: "0 2 * * *"
+          image: {registry: "myregistry.example.com", repository: "mycarrier/nightly", tag: "1.0.0"}
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].volumeMounts
+          content: {name: labs-projected-token, mountPath: /var/run/secrets/labs/token, readOnly: true}
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.volumes
+          content: {name: labs-projected-token, projected: {sources: [{serviceAccountToken: {audience: snowflake-labs, expirationSeconds: 3600, path: token}}]}}
