@@ -641,7 +641,7 @@ tests:
           testdefinitions:
             - name: looptest-prod
               schedule: "*/5 * * * *"
-              targetEnvironment: prodpassive
+              targetEnvironment: uat
               containerImage: testing/mycarrier/frontend/constantloop
               containerTag: 26.46.41549d4
               secretId: vault:QA/data/app_auth#SecretId
