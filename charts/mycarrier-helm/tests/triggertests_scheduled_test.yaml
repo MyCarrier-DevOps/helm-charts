@@ -169,6 +169,15 @@ tests:
       - equal:
           path: metadata.annotations["ignore-check.kube-linter.io/no-liveness-probe"]
           value: the container runs to completion as a Job; there is nothing to probe
+      # kube-linter's job-ttl-seconds-after-finished: the CronJob's history limits clean up, never the Job's own TTL.
+      - notExists:
+          path: spec.jobTemplate.spec.ttlSecondsAfterFinished
+      - equal:
+          path: spec.successfulJobsHistoryLimit
+          value: 3
+      - equal:
+          path: spec.failedJobsHistoryLimit
+          value: 1
 
   - it: fails the render for scheduled definitions without testtrigger.apikey
     set:

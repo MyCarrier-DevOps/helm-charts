@@ -22,7 +22,11 @@
 {{- $defaultWebhookUrl := $.Values.global.testengineWebhookUrl | default (printf "vault:DevOps/data/testengine/api/v1#%s" $urlKey) }}
 {{- if dig "testtrigger" false .application }}
 {{- $triggerVersion := include "helm.testtrigger.version" . }}
+{{- /* A scheduled trigger's Job (AQA-90) leaves the cleanup to its CronJob's history limits: kube-linter's
+       job-ttl-seconds-after-finished, which chart-renderer runs, refuses ttlSecondsAfterFinished in a CronJob's Job. */}}
+{{- if not (dig "scheduledTrigger" "name" "" .) }}
 ttlSecondsAfterFinished: {{ dig "testtrigger" "ttlSecondsAfterFinished" 3600 .application }}
+{{- end }}
 activeDeadlineSeconds: {{ dig "testtrigger" "activeDeadlineSeconds" 300 .application }}
 backoffLimit: {{ dig "testtrigger" "backoffLimit" 0 .application }}
 {{- /* The pod keeps the application's standard labels except its identity: app.kubernetes.io/name and app become

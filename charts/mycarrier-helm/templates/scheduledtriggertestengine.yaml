@@ -51,6 +51,10 @@ spec:
   suspend: {{ $definition.suspend | default false }}
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 120
+  {{- /* The chart's CronJob defaults, as cronjobs[] entries use: the Job sets no ttlSecondsAfterFinished (kube-linter's
+         job-ttl-seconds-after-finished), so these keep the last finished Jobs, and the last failed tick stays visible. */}}
+  successfulJobsHistoryLimit: {{ $globalCtx.chartDefaults.cronjob.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $globalCtx.chartDefaults.cronjob.failedJobsHistoryLimit }}
   jobTemplate:
     metadata:
       annotations:
