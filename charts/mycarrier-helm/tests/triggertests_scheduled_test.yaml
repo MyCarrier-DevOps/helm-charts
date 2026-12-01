@@ -135,7 +135,7 @@ tests:
           value: 120
       - equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].image
-          value: alpine/curl:8.17.0
+          value: harbor.mycarrier.tech/proxy-cache/alpine/curl:8.23.0@sha256:2a36f3dfe424231c1b03753929e43dda451c29a6193873916924f0b6073bbc5f
       - equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           value:
