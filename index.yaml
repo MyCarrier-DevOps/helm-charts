@@ -1025,6 +1025,21 @@ entries:
   mycarrier-helm:
   - apiVersion: v2
     appVersion: 3.0.29
+    created: "2026-12-02T05:59:56.288005704Z"
+    dependencies:
+    - name: mc-mongodb
+      repository: file://../mc-mongodb
+      version: '>=0.1.0'
+    description: A Helm chart for MyCarrier GitOps
+    digest: 78b9c9a07916aa1a4e6df4de03a5b90e1fa81c72ed45a524d99df570e1524c11
+    icon: https://go.mycarrier.io/hs-fs/hubfs/Logos/PNG-MC-COLOR-Logo.png?width=366&height=85&name=PNG-MC-COLOR-Logo.png
+    name: mycarrier-helm
+    type: application
+    urls:
+    - https://github.com/MyCarrier-DevOps/helm-charts/releases/download/mycarrier-helm-4.8.2/mycarrier-helm-4.8.2.tgz
+    version: 4.8.2
+  - apiVersion: v2
+    appVersion: 3.0.29
     created: "2026-12-01T21:10:00.140394087Z"
     dependencies:
     - name: mc-mongodb
@@ -5407,4 +5422,4 @@ entries:
     urls:
     - https://github.com/MyCarrier-DevOps/helm-charts/releases/download/webhookharbor-0.8.1/webhookharbor-0.8.1.tgz
     version: 0.8.1
-generated: "2026-12-01T21:10:00.14112499Z"
+generated: "2026-12-02T05:59:56.288813317Z"
