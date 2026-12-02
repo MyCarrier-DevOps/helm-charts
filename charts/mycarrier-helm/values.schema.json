@@ -2687,6 +2687,7 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "annotations": { "$ref": "#/definitions/standardAlertAnnotations" },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -2736,6 +2737,7 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "annotations": { "$ref": "#/definitions/standardAlertAnnotations" },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -2785,6 +2787,7 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "annotations": { "$ref": "#/definitions/standardAlertAnnotations" },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -2834,6 +2837,7 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "annotations": { "$ref": "#/definitions/standardAlertAnnotations" },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -2889,6 +2893,7 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "annotations": { "$ref": "#/definitions/standardAlertAnnotations" },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -2944,6 +2949,7 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "annotations": { "$ref": "#/definitions/standardAlertAnnotations" },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -3162,6 +3168,11 @@
     }
   },
   "definitions": {
+    "standardAlertAnnotations": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "Grafana annotations merged over a standard rule's description (for example runbook_url); a description key replaces the default."
+    },
     "workloadSecurityContext": {
       "type": "object",
       "additionalProperties": false,

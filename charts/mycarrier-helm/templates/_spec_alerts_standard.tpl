@@ -43,7 +43,8 @@ each alert, as a JSON object. An override replaces the default, including false,
 
 {{/*
 helm.alerts.standardRule applies what every standard rule shares: the [SevN] title prefix (unless title is set),
-labels, the description annotation and per-rule overrides of paused, noDataState and execErrState.
+labels, the description annotation merged under the rule's own annotations, and per-rule overrides of paused,
+noDataState and execErrState.
 */}}
 {{- define "helm.alerts.standardRule" -}}
 {{- $rule := .rule -}}
@@ -70,7 +71,7 @@ labels, the description annotation and per-rule overrides of paused, noDataState
       "execErrState" ($rule.execErrState | default "KeepLast")
       "paused" (ternary $rule.paused .alerts.paused (hasKey $rule "paused"))
       "labels" $labels
-      "annotations" (dict "description" .description) -}}
+      "annotations" (mergeOverwrite (dict "description" .description) ($rule.annotations | default dict)) -}}
 {{- include "helm.alerts.rule" $params -}}
 {{- end -}}
 

@@ -74,8 +74,10 @@ A nodejs stack's HTTP and log queries are curant's: they select requests by rout
 The chart has no availability alert for any language: availability alerts come from Hyperping.
 
 `alerts.standard.<key>` overrides the language's defaults for that alert: `enabled`, `severity` (`sev1`, `sev2`,
-`sev3`), `threshold`, `for`, `title`, `paused`, `noDataState`, `execErrState`, and the alert's own `probePaths`,
-`excludedHosts` or `apiServiceSuffix`. An override replaces the default, including `false`, `0` and an empty list:
+`sev3`), `threshold`, `for`, `title`, `paused`, `noDataState`, `execErrState`, `annotations`, and the alert's own
+`probePaths`, `excludedHosts` or `apiServiceSuffix`. An override replaces the default, including `false`, `0` and an
+empty list. `annotations` are merged over the rule's `description` annotation, for example a `runbook_url` that
+opens the stack's own runbook section; a `description` key replaces the default text:
 
 ```yaml
 alerts:
@@ -84,6 +86,8 @@ alerts:
       threshold: 10
     http503Returned:
       enabled: true
+      annotations:
+        runbook_url: https://github.com/MyCarrier-Engineering/MC.Example/blob/integration/Runbook.md#http-503-returned
 ```
 
 Severity sets the `[SevN]` title prefix and the `severity` label, which selects the Sev1 contact point. Rule uids never

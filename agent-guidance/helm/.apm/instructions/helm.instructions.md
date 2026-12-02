@@ -1742,7 +1742,7 @@ The Squadcast webhooks must exist in Vault under the keys `<serviceName lowercas
 
 `python` and `go` stacks have no standard alerts: use `alerts.additional`. The render fails when `alerts.standard` is set for a language without standard alerts, and when alerts are enabled with no rule at all. There is no availability alert for any language: availability alerts come from Hyperping.
 
-`alerts.standard.<key>` overrides that alert's defaults: `enabled`, `severity` (`sev1`, `sev2`, `sev3`), `threshold`, `for`, `title`, `paused`, `noDataState`, `execErrState`, and the alert's own `probePaths`, `excludedHosts` or `apiServiceSuffix`. An override replaces the default, including `false`, `0` and an empty list. Severity sets the `severity` label (`sev1` routes to the Sev1 contact point) and, unless `title` is set, the title's `[SevN]` prefix. Rule uids never change with severity or title, so Grafana keeps the rule's state, silences and history.
+`alerts.standard.<key>` overrides that alert's defaults: `enabled`, `severity` (`sev1`, `sev2`, `sev3`), `threshold`, `for`, `title`, `paused`, `noDataState`, `execErrState`, `annotations`, and the alert's own `probePaths`, `excludedHosts` or `apiServiceSuffix`. An override replaces the default, including `false`, `0` and an empty list. `annotations` are merged over the rule's `description` annotation (for example a `runbook_url`); a `description` key replaces the default text. Severity sets the `severity` label (`sev1` routes to the Sev1 contact point) and, unless `title` is set, the title's `[SevN]` prefix. Rule uids never change with severity or title, so Grafana keeps the rule's state, silences and history.
 
 ### Additional rules
 
