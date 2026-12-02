@@ -32,8 +32,11 @@ metadata:
 spec:
   hosts:
     - {{ $internalHost }}
+  {{- /* Lab environments (lab-*) are public POCs on the labs cluster: export the ServiceEntry only to its own
+         namespace, so the labs cluster's shared ingress gateway in istio-system never loads it. Every other
+         environment keeps "*". */}}
   exportTo:
-    - "*"
+    - {{ if hasPrefix "lab-" $metaenv }}"."{{ else }}"*"{{ end }}
   location: MESH_INTERNAL
   ports:
     - number: {{ $httpPort }}
