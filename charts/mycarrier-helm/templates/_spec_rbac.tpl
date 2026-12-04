@@ -5,19 +5,11 @@ ServiceAccounts, Roles, RoleBindings, and ClusterRoles.
 */}}
 
 {{/*
-Default ServiceAccount specification
+Top-level ServiceAccount fields. A ServiceAccount has no spec, and serviceaccount.yaml renders its labels and
+annotations in metadata. automountServiceAccountToken defaults to true and honours an explicit false.
 */}}
 {{- define "helm.specs.serviceaccount" -}}
-{{- $fullName := include "helm.fullname" . }}
-automountServiceAccountToken: {{ default true .automountServiceAccountToken }}
-{{- with .annotations }}
-annotations:
-  {{- toYaml . | nindent 2 }}
-{{- end }}
-{{- with .labels }}
-labels:
-  {{- toYaml . | nindent 2 }}
-{{- end }}
+automountServiceAccountToken: {{ if hasKey . "automountServiceAccountToken" }}{{ .automountServiceAccountToken }}{{ else }}true{{ end }}
 {{- end -}}
 
 {{/*
