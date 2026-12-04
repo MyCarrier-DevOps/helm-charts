@@ -313,6 +313,7 @@ environment:
 | `global.dependencies.<name>` | `false` | See [Supported Dependencies](#supported-dependencies) |
 | `global.env` | `{}` | Environment variables for every application container (not init containers, `jobs[]` or `cronjobs[]`) |
 | `global.strategy.canary` | preset `standard` | Canary settings for every Rollout of the release (see [Rollouts](#rollouts)) |
+| `global.projectedToken` | `audience: ""` | Mounts a projected service-account token for application code that presents the pod's identity to an external service (a labs POC signs in to Snowflake with `audience: snowflakecomputing.com`). Nothing renders while `audience` is empty. The token is the file `token` in `mountPath` (default `/var/run/secrets/labs/token`), mounted read-only in every application container and in `jobs[]` and `cronjobs[]`; the kubelet refreshes it before `expirationSeconds` (default `3600`). It names the pod's service account, so pair it with `applications.<app>.serviceAccount.create` (a Job's or CronJob's token names `default`) |
 | `global.forceAutoscaling` | unset | Leave unset. `true` creates an HPA for non-migration apps in every environment; `false` turns off automatic HPA everywhere, prod included (see [HPA](#hpa-horizontal-pod-autoscaler)) |
 | `environment.name` | `dev` | The environment the chart renders for and the namespace it deploys to |
 | `environment.namespaceOverride` | `""` | Deploy to a different namespace |
@@ -603,6 +604,7 @@ applications:
 | `env` | App-specific environment variables (key-value map) | `{}` |
 | `labels` | Custom labels | `{}` |
 | `annotations` | Custom pod annotations; keys the chart manages (Vault, Istio, OpenTelemetry, gateway) are dropped | `{}` |
+| `serviceAccount` | The pods' Kubernetes service account. `create: true` renders a ServiceAccount named `<fullName>` (or `name`), with `labels` and `annotations` in its metadata and `automountServiceAccountToken` (default `true`; `false` is honoured). Any `serviceAccount` block runs the application's Deployment, Rollout or StatefulSet as `name`, or as `<fullName>` when `name` is unset, so leave the block out unless you create the account or name one that exists. `jobs[]` and `cronjobs[]` always run as `default`. Create one when the pods present their own identity to an external service (see `global.projectedToken`) | None (the namespace's `default` account) |
 | `isFrontend` | Whether this is a frontend application | `false` |
 | `staticHostname` | Replaces the default external host with `<staticHostname>.<domain>`; in feature environments it is added only for mc-environment stacks | None |
 | `lifecycle.preStopSleepSeconds` | Seconds the container sleeps in its preStop hook; `0` disables the hook | `5` |
