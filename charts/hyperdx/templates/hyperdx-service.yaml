@@ -5,7 +5,7 @@ metadata:
   labels:
     {{- include "hdx-oss.labels" . | nindent 4 }}
 spec:
-  type: LoadBalancer
+  type: {{ (.Values.hyperdx.service | default dict).type | default "LoadBalancer" }}
   ports:
     - port: {{ .Values.hyperdx.app.port }}
       targetPort: {{ .Values.hyperdx.app.port }}

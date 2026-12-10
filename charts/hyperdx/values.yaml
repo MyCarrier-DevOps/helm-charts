@@ -55,6 +55,12 @@ hyperdx:
       enabled: false
       secretName: "hyperdx-tls"
   replicas: 1
+  # Kubernetes Service of the HyperDX app and API (`<fullname>-app`).
+  service:
+    # Service type. The default, LoadBalancer, is a public load balancer on purpose, so existing consumers do not
+    # change: the app port and the API port share one public IP. Set to ClusterIP to keep the Service reachable
+    # only inside the cluster (for example behind an Istio gateway).
+    type: LoadBalancer
 
 mongodb:
   enabled: true
