@@ -341,9 +341,29 @@ mycarrier.io/gateway: {{ include "helm.istio.gateway" .application }}
 {{- if .application -}}
   {{- $cloudflareProxied = dig "networking" "istio" "cloudflareProxied" true .application -}}
 {{- end -}}
-{{- if or (not .application) (dig "networking" "istio" "externalEnabled" true .application) -}}
-external-dns.alpha.kubernetes.io/cloudflare-proxied: '{{ $cloudflareProxied }}'
+{{- /* networking.istio.virtualServiceAnnotations adds extra annotations (string values) to every VirtualService this
+       helper feeds. They are emitted even when externalEnabled is false and win over the cloudflare-proxied entry on
+       a key conflict. The cloudflare line is written by hand to keep its single-quoted form; the extras go through
+       toYaml, and the cloudflare key is skipped when an extra carries it, so a key appears once. Keys with the prefix
+       argocd.argoproj.io/ are reserved: the VirtualService templates already write the sync-wave and sync-options
+       annotations, so an extra with that prefix would duplicate a key. */ -}}
+{{- $extras := dict -}}
+{{- if .application -}}
+  {{- $extras = dig "networking" "istio" "virtualServiceAnnotations" dict .application | default dict -}}
 {{- end -}}
+{{- range $key, $_ := $extras -}}
+  {{- if hasPrefix "argocd.argoproj.io/" $key -}}
+    {{- fail (printf "networking.istio.virtualServiceAnnotations: key %q has the prefix argocd.argoproj.io/, which is reserved by the chart" $key) -}}
+  {{- end -}}
+{{- end -}}
+{{- $lines := list -}}
+{{- if and (or (not .application) (dig "networking" "istio" "externalEnabled" true .application)) (not (hasKey $extras "external-dns.alpha.kubernetes.io/cloudflare-proxied")) -}}
+  {{- $lines = append $lines (printf "external-dns.alpha.kubernetes.io/cloudflare-proxied: '%v'" $cloudflareProxied) -}}
+{{- end -}}
+{{- if $extras -}}
+  {{- $lines = append $lines (toYaml $extras) -}}
+{{- end -}}
+{{- join "\n" $lines -}}
 {{- end -}}
 
 {{- define "helm.istioIngress.responseHeaders" -}}

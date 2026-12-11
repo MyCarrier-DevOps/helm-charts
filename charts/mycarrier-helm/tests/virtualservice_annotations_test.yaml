@@ -1,0 +1,432 @@
+suite: VirtualService extra annotations (virtualServiceAnnotations)
+templates:
+  - virtualService.yaml
+  - frontendVirtualService.yaml
+  - offloadBase.yaml
+tests:
+  - it: should render exactly the sync, prune and cloudflare annotations by default
+    template: virtualService.yaml
+    set:
+      global:
+        appStack: "test-stack"
+      environment:
+        name: "prod"
+      applications:
+        test-api:
+          image:
+            registry: "registry.example.com"
+            repository: "test-api"
+            tag: "1.0.0"
+          ports:
+            http: 8080
+          networking:
+            istio:
+              enabled: true
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            argocd.argoproj.io/sync-wave: "0"
+            argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true,Prune=true
+            external-dns.alpha.kubernetes.io/cloudflare-proxied: "true"
+
+  - it: should keep only the cloudflare-proxied annotation by default
+    template: virtualService.yaml
+    set:
+      global:
+        appStack: "test-stack"
+      environment:
+        name: "prod"
+      applications:
+        test-api:
+          image:
+            registry: "registry.example.com"
+            repository: "test-api"
+            tag: "1.0.0"
+          ports:
+            http: 8080
+          networking:
+            istio:
+              enabled: true
+    asserts:
+      - isKind:
+          of: VirtualService
+      - equal:
+          path: metadata.annotations["external-dns.alpha.kubernetes.io/cloudflare-proxied"]
+          value: "true"
+      - notExists:
+          path: metadata.annotations["mycarrier.tech/external-dns-exclude"]
+
+  - it: should add the extra annotation to the main VirtualService
+    template: virtualService.yaml
+    set:
+      global:
+        appStack: "test-stack"
+      environment:
+        name: "prod"
+      applications:
+        test-api:
+          image:
+            registry: "registry.example.com"
+            repository: "test-api"
+            tag: "1.0.0"
+          ports:
+            http: 8080
+          networking:
+            istio:
+              enabled: true
+              virtualServiceAnnotations:
+                mycarrier.tech/external-dns-exclude: "true"
+    asserts:
+      - equal:
+          path: metadata.annotations["mycarrier.tech/external-dns-exclude"]
+          value: "true"
+      - equal:
+          path: metadata.annotations["external-dns.alpha.kubernetes.io/cloudflare-proxied"]
+          value: "true"
+
+  - it: should add the extra annotation to both VirtualServices in a feature environment
+    template: virtualService.yaml
+    set:
+      global:
+        appStack: "test-stack"
+      environment:
+        name: "feature-test"
+      applications:
+        test-api:
+          image:
+            registry: "registry.example.com"
+            repository: "test-api"
+            tag: "1.0.0"
+          ports:
+            http: 8080
+          networking:
+            istio:
+              enabled: true
+              offloadOperatorEnabled: false
+              virtualServiceAnnotations:
+                mycarrier.tech/external-dns-exclude: "true"
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: metadata.annotations["mycarrier.tech/external-dns-exclude"]
+          value: "true"
+        documentIndex: 0
+      - equal:
+          path: metadata.annotations["mycarrier.tech/external-dns-exclude"]
+          value: "true"
+        documentIndex: 1
+      - equal:
+          path: metadata.annotations["external-dns.alpha.kubernetes.io/cloudflare-proxied"]
+          value: "true"
+        documentIndex: 1
+
+  - it: should add the extra annotation to the multifrontend VirtualService of the primary app
+    template: frontendVirtualService.yaml
+    set:
+      global:
+        appStack: "test-stack"
+      environment:
+        name: "dev"
+      applications:
+        frontend-app1:
+          isFrontend: true
+          isPrimary: true
+          image:
+            registry: "registry.example.com"
+            repository: "frontend-app1"
+            tag: "1.0.0"
+          ports:
+            http: 4200
+          networking:
+            istio:
+              enabled: true
+              virtualServiceAnnotations:
+                mycarrier.tech/external-dns-exclude: "true"
+        frontend-app2:
+          isFrontend: true
+          isPrimary: false
+          image:
+            registry: "registry.example.com"
+            repository: "frontend-app2"
+            tag: "1.0.0"
+          ports:
+            http: 4200
+          networking:
+            istio:
+              enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.annotations["mycarrier.tech/external-dns-exclude"]
+          value: "true"
+      - equal:
+          path: metadata.annotations["external-dns.alpha.kubernetes.io/cloudflare-proxied"]
+          value: "true"
+
+  - it: should add the extra annotation to the OffloadBase virtualServiceAnnotations in dev
+    template: offloadBase.yaml
+    set:
+      global:
+        appStack: "devopstest"
+        language: "go"
+      environment:
+        name: "dev"
+      applications:
+        routetester:
+          deploymentType: deployment
+          image:
+            registry: "myregistry.example.com"
+            repository: "mycarrier/routetester"
+            tag: "1.0.0"
+          ports:
+            http: 8080
+          networking:
+            istio:
+              virtualServiceAnnotations:
+                mycarrier.tech/external-dns-exclude: "true"
+    asserts:
+      - equal:
+          path: spec.virtualServiceAnnotations["mycarrier.tech/external-dns-exclude"]
+          value: "true"
+      - equal:
+          path: spec.virtualServiceAnnotations["external-dns.alpha.kubernetes.io/cloudflare-proxied"]
+          value: "true"
+
+  - it: should let the extra annotations override cloudflare-proxied
+    template: virtualService.yaml
+    set:
+      global:
+        appStack: "test-stack"
+      environment:
+        name: "prod"
+      applications:
+        test-api:
+          image:
+            registry: "registry.example.com"
+            repository: "test-api"
+            tag: "1.0.0"
+          ports:
+            http: 8080
+          networking:
+            istio:
+              enabled: true
+              cloudflareProxied: true
+              virtualServiceAnnotations:
+                external-dns.alpha.kubernetes.io/cloudflare-proxied: "false"
+    asserts:
+      - equal:
+          path: metadata.annotations["external-dns.alpha.kubernetes.io/cloudflare-proxied"]
+          value: "false"
+
+  - it: should keep the extra annotations and drop the cloudflare line when externalEnabled is false
+    template: virtualService.yaml
+    set:
+      global:
+        appStack: "test-stack"
+      environment:
+        name: "prod"
+      applications:
+        test-api:
+          image:
+            registry: "registry.example.com"
+            repository: "test-api"
+            tag: "1.0.0"
+          ports:
+            http: 8080
+          networking:
+            istio:
+              enabled: true
+              externalEnabled: false
+              virtualServiceAnnotations:
+                mycarrier.tech/external-dns-exclude: "true"
+    asserts:
+      - equal:
+          path: metadata.annotations["mycarrier.tech/external-dns-exclude"]
+          value: "true"
+      - notExists:
+          path: metadata.annotations["external-dns.alpha.kubernetes.io/cloudflare-proxied"]
+
+  - it: should reject a non-string extra annotation value
+    template: virtualService.yaml
+    set:
+      global:
+        appStack: "test-stack"
+      environment:
+        name: "prod"
+      applications:
+        test-api:
+          image:
+            registry: "registry.example.com"
+            repository: "test-api"
+            tag: "1.0.0"
+          ports:
+            http: 8080
+          networking:
+            istio:
+              enabled: true
+              virtualServiceAnnotations:
+                mycarrier.tech/external-dns-exclude: true
+    asserts:
+      - failedTemplate:
+          errorPattern: virtualServiceAnnotations
+
+  - it: should fail the render for a reserved argocd.argoproj.io/ key
+    template: virtualService.yaml
+    set:
+      global:
+        appStack: "test-stack"
+      environment:
+        name: "prod"
+      applications:
+        test-api:
+          image:
+            registry: "registry.example.com"
+            repository: "test-api"
+            tag: "1.0.0"
+          ports:
+            http: 8080
+          networking:
+            istio:
+              enabled: true
+              virtualServiceAnnotations:
+                argocd.argoproj.io/sync-wave: "5"
+    asserts:
+      - failedTemplate:
+          errorPattern: "reserved by the chart"
+
+  - it: should add the extra annotation to the multifrontend -offload VirtualService of the primary app
+    template: frontendVirtualService.yaml
+    set:
+      global:
+        appStack: "test-stack"
+      environment:
+        name: "feature-test"
+      applications:
+        frontend-app1:
+          isFrontend: true
+          isPrimary: true
+          image:
+            registry: "registry.example.com"
+            repository: "frontend-app1"
+            tag: "1.0.0"
+          ports:
+            http: 4200
+          networking:
+            istio:
+              enabled: true
+              virtualServiceAnnotations:
+                mycarrier.tech/external-dns-exclude: "true"
+        frontend-app2:
+          isFrontend: true
+          isPrimary: false
+          image:
+            registry: "registry.example.com"
+            repository: "frontend-app2"
+            tag: "1.0.0"
+          ports:
+            http: 4200
+          networking:
+            istio:
+              enabled: true
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: metadata.annotations["mycarrier.tech/external-dns-exclude"]
+          value: "true"
+        documentIndex: 1
+      - matchRegex:
+          path: metadata.name
+          pattern: -offload$
+        documentIndex: 1
+
+  - it: should add no extra annotation to the -preview VirtualService
+    template: virtualService.yaml
+    values:
+      - values/dark-preview.yaml
+    set:
+      applications.web.networking.istio.virtualServiceAnnotations:
+        mycarrier.tech/external-dns-exclude: "true"
+    documentSelector:
+      path: metadata.name
+      value: test-stack-web-preview
+    asserts:
+      - isKind:
+          of: VirtualService
+      - notExists:
+          path: metadata.annotations["mycarrier.tech/external-dns-exclude"]
+      - notExists:
+          path: metadata.annotations["external-dns.alpha.kubernetes.io/cloudflare-proxied"]
+
+  - it: should add the extra annotation to the main VirtualService next to a -preview VirtualService
+    template: virtualService.yaml
+    values:
+      - values/dark-preview.yaml
+    set:
+      applications.web.networking.istio.virtualServiceAnnotations:
+        mycarrier.tech/external-dns-exclude: "true"
+    documentSelector:
+      path: metadata.name
+      value: test-stack-web
+    asserts:
+      - equal:
+          path: metadata.annotations["mycarrier.tech/external-dns-exclude"]
+          value: "true"
+
+  - it: should let offloadVirtualServiceAnnotations win over virtualServiceAnnotations in OffloadBase
+    template: offloadBase.yaml
+    set:
+      global:
+        appStack: "devopstest"
+        language: "go"
+      environment:
+        name: "dev"
+      applications:
+        routetester:
+          deploymentType: deployment
+          image:
+            registry: "myregistry.example.com"
+            repository: "mycarrier/routetester"
+            tag: "1.0.0"
+          ports:
+            http: 8080
+          networking:
+            istio:
+              virtualServiceAnnotations:
+                mycarrier.tech/external-dns-exclude: "true"
+              offloadVirtualServiceAnnotations:
+                mycarrier.tech/external-dns-exclude: "false"
+    asserts:
+      - equal:
+          path: spec.virtualServiceAnnotations["mycarrier.tech/external-dns-exclude"]
+          value: "false"
+
+  - it: should keep the extra annotation in OffloadBase when externalEnabled is false
+    template: offloadBase.yaml
+    set:
+      global:
+        appStack: "devopstest"
+        language: "go"
+      environment:
+        name: "dev"
+      applications:
+        routetester:
+          deploymentType: deployment
+          image:
+            registry: "myregistry.example.com"
+            repository: "mycarrier/routetester"
+            tag: "1.0.0"
+          ports:
+            http: 8080
+          networking:
+            istio:
+              externalEnabled: false
+              virtualServiceAnnotations:
+                mycarrier.tech/external-dns-exclude: "true"
+    asserts:
+      - equal:
+          path: spec.virtualServiceAnnotations["mycarrier.tech/external-dns-exclude"]
+          value: "true"
