@@ -1065,6 +1065,13 @@
                             "enum": ["CreateOrAdopt", "Adopt", "Create", "Orphan"],
                             "default": "CreateOrAdopt"
                           },
+                          "virtualServiceAnnotations": {
+                            "type": "object",
+                            "description": "Extra annotations (string values) for every VirtualService the chart renders for the application, including the operator-managed one in dev (not the -preview VirtualService). They win over the cloudflare-proxied annotation on a key conflict and are kept when externalEnabled is false.",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
                           "offloadVirtualServiceAnnotations": {
                             "type": "object",
                             "description": "Annotations to apply to the operator-managed VirtualService.",

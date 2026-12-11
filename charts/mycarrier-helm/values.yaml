@@ -512,6 +512,7 @@ applications: {}
 #       internalEnabled: true  # Enable internal ServiceEntry, WasmPlugin, and VirtualService internal host (default: true)
 #       offloadVSEnabled: true  # Enable the offload VirtualService for feature environments (default: true)
 #       cloudflareProxied: true  # Enable Cloudflare proxy for VirtualService DNS records (external-dns annotation, default: true)
+#       virtualServiceAnnotations: {}  # Extra string annotations on every VirtualService of the application (not -preview); win over cloudflareProxied
 #       # Whitelabel hosts can use the helm.whitelabelHost helper to derive the domain:
 #       #   hosts:
 #       #     - '{{ include "helm.whitelabelHost" (dict "label" "estes" "ctx" $) }}'
