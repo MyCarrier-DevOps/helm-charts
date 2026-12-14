@@ -1,0 +1,81 @@
+suite: production_tenants language secret
+templates:
+  - deployment.yaml
+# EnvironmentHeaderMiddleware (MC.Infrastructure.Authentication) reads production_tenants for the Environment header
+# values a shared service accepts. preprod and prod read it from their own shared Vault path; dev skips the header
+# check, so it gets none.
+tests:
+  - it: should read production_tenants from the preprod shared Vault path in preprod
+    set:
+      environment.name: "preprod"
+      global:
+        appStack: test-stack
+        language: csharp
+      applications.api:
+        enabled: true
+        deploymentType: deployment
+        image:
+          registry: "test-registry"
+          repository: "api"
+          tag: "1.0.0"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: production_tenants
+            value: "vault:secrets/data/preprod/shared/production_tenants#value"
+
+  - it: should read production_tenants from the prod shared Vault path in prod
+    set:
+      environment.name: "prod"
+      global:
+        appStack: test-stack
+        language: csharp
+      applications.api:
+        enabled: true
+        deploymentType: deployment
+        image:
+          registry: "test-registry"
+          repository: "api"
+          tag: "1.0.0"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: production_tenants
+            value: "vault:secrets/data/prod/shared/production_tenants#value"
+
+  - it: should not set production_tenants in dev
+    set:
+      environment.name: "dev"
+      global:
+        appStack: test-stack
+        language: csharp
+      applications.api:
+        enabled: true
+        deploymentType: deployment
+        image:
+          registry: "test-registry"
+          repository: "api"
+          tag: "1.0.0"
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "production_tenants")]
+
+  - it: should not set production_tenants when global.disableLanguageSecrets is true
+    set:
+      environment.name: "preprod"
+      global:
+        appStack: test-stack
+        language: csharp
+        disableLanguageSecrets: true
+      applications.api:
+        enabled: true
+        deploymentType: deployment
+        image:
+          registry: "test-registry"
+          repository: "api"
+          tag: "1.0.0"
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "production_tenants")]

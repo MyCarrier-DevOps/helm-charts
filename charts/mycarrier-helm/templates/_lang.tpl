@@ -37,6 +37,8 @@
   value: "PreProd"
 - name: Auth_Environment
   value: "PreProd"
+- name: production_tenants
+  value: "vault:secrets/data/preprod/shared/production_tenants#value"
 - name: Auth_StrivacityIdentityStore_EnvironmentMapping
   value: "vault:secrets/data/preprod/shared/Auth_StrivacityIdentityStore_EnvironmentMapping#value"
 {{- end }}
