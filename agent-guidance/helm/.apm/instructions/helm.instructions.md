@@ -326,7 +326,7 @@ The pipeline sets `global.gitbranch`, `global.branchlabel`, `global.commitDeploy
 ### Language secrets
 
 With `language: csharp`, the chart adds Vault-backed environment variables to every application container and its init containers:
-- shared settings for dev (including feature environments), preprod and prod, such as the `Auth_*` service base URLs and `MyCarrierSqlConnections`;
+- shared settings for dev (including feature environments), preprod and prod, such as the `Auth_*` service base URLs and `MyCarrierSqlConnections`. preprod and prod also get `production_tenants` from `secrets/<metaEnv>/shared/production_tenants`: the `Environment` header values the service accepts (MC.Infrastructure's `EnvironmentHeaderMiddleware`), one list for every service of that environment. A stack does not set its own `production_tenants` there; a new tenant is added to the Vault value;
 - common settings (Split.io, Strivacity, credential URLs) and the connection settings of each dependency flagged in `global.dependencies`, named after the environment.
 
 Other environment names (`qa`, `uat`, `preprod-saia`, …) get the common and dependency settings but no shared settings: supply those through `global.env` and `secrets`. Other languages get none of this.
