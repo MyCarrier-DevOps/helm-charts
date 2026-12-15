@@ -107,6 +107,10 @@
   value: "RedisConnection{{ $metaenv | title }}"
 - name: RedisConnection{{ $metaenv | title }}
   value: "vault:secrets/data/{{ $metaenv }}/shared/redisconnection{{ $metaenv }}#value"
+- name: Redis_Encryption_SharedKeys
+  value: "vault:secrets/data/{{ $metaenv }}/shared/redisencryptionkeys#value"
+- name: Redis_Encryption_ServiceKeys
+  value: "vault:secrets/data/{{ $metaenv }}/{{ .Values.global.appStack | lower }}/shared/redisencryptionkeys#value"
 {{- end }}
 {{- if .Values.global.dependencies.azureservicebus }}
 - name: ServiceBusNamespace

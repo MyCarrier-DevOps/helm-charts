@@ -131,8 +131,8 @@ re-injects them, so they must pass through from global.env / application.env.
 
 KeyVault_IsActive, KeyVault_SplitIoProxyApiKey and KeyVault_SplitIoProxyUrl are
 injected unconditionally inside the csharp lang.vars block, so they are always
-stripped for csharp. The redis pair (KeyVault_RedisConnection /
-Auth_KeyVault_RedisConnection) is ONLY re-injected by lang.vars when
+stripped for csharp. The redis keys (KeyVault_RedisConnection /
+Auth_KeyVault_RedisConnection / Redis_Encryption_SharedKeys / Redis_Encryption_ServiceKeys) are ONLY re-injected by lang.vars when
 `.Values.global.dependencies.redis` is true, so it is only stripped in that case.
 Stripping it when redis is off would silently delete a user-supplied value with
 nothing to re-inject it.
@@ -145,7 +145,7 @@ where the call-site dot exposes both `.Values.global.env` and `.application.env`
 {{- if and (eq (lower (toString $.Values.global.language)) "csharp") (not $.Values.global.disableLanguageSecrets) -}}
 {{- $omitKeys = concat $omitKeys (list "KeyVault_IsActive" "KeyVault_SplitIoProxyApiKey" "KeyVault_SplitIoProxyUrl") -}}
 {{- if dig "dependencies" "redis" false $.Values.global -}}
-{{- $omitKeys = concat $omitKeys (list "KeyVault_RedisConnection" "Auth_KeyVault_RedisConnection") -}}
+{{- $omitKeys = concat $omitKeys (list "KeyVault_RedisConnection" "Auth_KeyVault_RedisConnection" "Redis_Encryption_SharedKeys" "Redis_Encryption_ServiceKeys") -}}
 {{- end -}}
 {{- end -}}
 {{- $merged := dict -}}

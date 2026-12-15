@@ -333,10 +333,18 @@ Other environment names (`qa`, `uat`, `preprod-saia`, …) get the common and de
 
 `jobs[]` and `cronjobs[]` get none of these settings and no `global.env` either: their containers receive only `secrets`, the OpenTelemetry settings and their own `env`, so list everything a Job or CronJob needs in its `env`. Init containers get these settings, `secrets` and the OpenTelemetry settings, plus their own `env`, but not `global.env` or the application's `env`.
 
-`global.disableLanguageSecrets: true` turns all of it off, for a stack that supplies its own settings. It also stops the chart from dropping `KeyVault_IsActive`, `KeyVault_SplitIoProxyApiKey` and `KeyVault_SplitIoProxyUrl` (with redis, also `KeyVault_RedisConnection` and `Auth_KeyVault_RedisConnection`) from a csharp stack's own `env`.
+`global.disableLanguageSecrets: true` turns all of it off, for a stack that supplies its own settings. It also stops the chart from dropping `KeyVault_IsActive`, `KeyVault_SplitIoProxyApiKey` and `KeyVault_SplitIoProxyUrl` (with redis, also `KeyVault_RedisConnection`, `Auth_KeyVault_RedisConnection`, `Redis_Encryption_SharedKeys` and `Redis_Encryption_ServiceKeys`) from a csharp stack's own `env`.
 
 ### Supported Dependencies
 Set to `true` in `global.dependencies`: `mongodb`, `redis`, `azureservicebus`, `elasticsearch`, `postgres`, `sqlserver`, `clickhouse`, `redpanda`, `loadsure`, `chargify`. For a csharp stack with language secrets on, `mongodb`, `redis`, `azureservicebus`, `elasticsearch`, `redpanda`, `loadsure` and `chargify` inject that dependency's connection settings from Vault; the other flags inject nothing.
+
+With `redis: true` a csharp stack also gets two encryption-key settings, both read from Vault: `Redis_Encryption_SharedKeys` from `{env}/shared/redisencryptionkeys#value`, and `Redis_Encryption_ServiceKeys` from `{env}/{appStack}/shared/redisencryptionkeys#value` (`appStack` lowercased; one key per stack, shared by all its applications). `{env}` is `dev` for `feature*` environments, otherwise the environment name. Other languages, and `global.disableLanguageSecrets: true`, get neither.
+
+Create both Vault secrets (field `value`) before you set `global.dependencies.redis: true` for a new stack or a new environment, and before a stack moves to a chart version that has this setting. The chart sets no `vault-ignore-missing-secrets`, so a missing secret fails the pod start (CrashLoopBackOff) for every new pod, init containers included.
+
+The chart owns exactly these two names. A user entry named `Redis_Encryption_SharedKeys` or `Redis_Encryption_ServiceKeys` is dropped from the main and init containers of a Deployment or Rollout and from the main containers of a StatefulSet, for a csharp stack with redis on and language secrets on. A StatefulSet init container does not drop it, so a user copy there renders next to the chart value: do not set these names there. Any other `Redis_Encryption_*` name, such as `Redis_Encryption_Enabled` (the consumer's on/off switch, which each stack sets itself in `global.env` or the application's `env`), passes through untouched. A hand-set value is also kept for other languages and with `disableLanguageSecrets: true`.
+
+Rotation: Vault references resolve once, when the container starts. Changing a Vault value changes no manifest, so Argo CD rolls nothing and pods keep the old key until they restart. Every stack in an environment reads the shared key, so the restart order matters. The rotation, including the Redis cache flush, is the application owner's procedure.
 
 `global.dependencies` says which shared services the app uses. To run a dependency in the stack's own namespace instead, see [Dependency deployments](#dependency-deployments).
 

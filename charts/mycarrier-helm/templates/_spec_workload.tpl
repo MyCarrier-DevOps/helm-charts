@@ -100,6 +100,9 @@ template:
         {{- $initOmit := list "ComputedEnvironmentName" "ActiveOffloads" }}
         {{- if not $.Values.global.disableLanguageSecrets }}
         {{- $initOmit = concat $initOmit (list "KeyVault_RedisConnection" "Auth_KeyVault_RedisConnection" "KeyVault_IsActive" "KeyVault_SplitIoProxyApiKey" "KeyVault_SplitIoProxyUrl") }}
+        {{- if and (eq (lower (toString $.Values.global.language)) "csharp") (dig "dependencies" "redis" false $.Values.global) }}
+        {{- $initOmit = concat $initOmit (list "Redis_Encryption_SharedKeys" "Redis_Encryption_ServiceKeys") }}
+        {{- end }}
         {{- end }}
         {{- range $key, $value := (.env | default dict) }}
         {{- if not (has $key $initOmit) }}
