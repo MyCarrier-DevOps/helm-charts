@@ -1,0 +1,308 @@
+suite: Redis encryption keys injection with dependencies.redis
+templates:
+  - deployment.yaml
+set:
+  global:
+    appStack: Address
+    language: csharp
+    dependencies: { redis: true }
+  environment: { name: dev }
+  applications.api:
+    deploymentType: deployment
+    image: { registry: r, repository: api, tag: "1.0.0" }
+tests:
+  - it: injects both vars for dev with the appStack lowercased
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_SharedKeys
+            value: "vault:secrets/data/dev/shared/redisencryptionkeys#value"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_ServiceKeys
+            value: "vault:secrets/data/dev/address/shared/redisencryptionkeys#value"
+
+  - it: uses the preprod paths
+    set:
+      environment.name: preprod
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_SharedKeys
+            value: "vault:secrets/data/preprod/shared/redisencryptionkeys#value"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_ServiceKeys
+            value: "vault:secrets/data/preprod/address/shared/redisencryptionkeys#value"
+
+  - it: uses the prod paths
+    set:
+      environment.name: prod
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_SharedKeys
+            value: "vault:secrets/data/prod/shared/redisencryptionkeys#value"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_ServiceKeys
+            value: "vault:secrets/data/prod/address/shared/redisencryptionkeys#value"
+
+  - it: maps a feature environment to the dev paths
+    set:
+      environment.name: feature42
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_ServiceKeys
+            value: "vault:secrets/data/dev/address/shared/redisencryptionkeys#value"
+
+  - it: injects neither var when redis is off
+    set:
+      global.dependencies.redis: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: Redis_Encryption_SharedKeys, value: "vault:secrets/data/dev/shared/redisencryptionkeys#value" }
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=="Redis_Encryption_SharedKeys")]
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=="Redis_Encryption_ServiceKeys")]
+
+  - it: injects neither var for a non-csharp language, on main and init containers
+    set:
+      global.language: nodejs
+      applications.api.initContainers:
+        - name: init
+          image: busybox
+          command: ["sh"]
+          args: ["-c", "true"]
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=="Redis_Encryption_SharedKeys")]
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=="Redis_Encryption_ServiceKeys")]
+      - notExists:
+          path: spec.template.spec.initContainers[0].env[?(@.name=="Redis_Encryption_SharedKeys")]
+      - notExists:
+          path: spec.template.spec.initContainers[0].env[?(@.name=="Redis_Encryption_ServiceKeys")]
+
+  - it: a non-csharp stack keeps a hand-set value on main and init containers
+    set:
+      global.language: nodejs
+      global.env.Redis_Encryption_SharedKeys: mine
+      applications.api.initContainers:
+        - name: init
+          image: busybox
+          command: ["sh"]
+          args: ["-c", "true"]
+          env: { Redis_Encryption_SharedKeys: init-mine }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: Redis_Encryption_SharedKeys, value: mine }
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content: { name: Redis_Encryption_SharedKeys, value: init-mine }
+
+  - it: disableLanguageSecrets removes both vars and keeps a hand-set value
+    set:
+      global.disableLanguageSecrets: true
+      global.env.Redis_Encryption_SharedKeys: mine
+      applications.api.initContainers:
+        - name: init
+          image: busybox
+          command: ["sh"]
+          args: ["-c", "true"]
+          env: { Redis_Encryption_ServiceKeys: init-mine }
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=="Redis_Encryption_ServiceKeys")]
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: Redis_Encryption_SharedKeys, value: mine }
+      - notExists:
+          path: spec.template.spec.initContainers[0].env[?(@.name=="Redis_Encryption_SharedKeys")]
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content: { name: Redis_Encryption_ServiceKeys, value: init-mine }
+
+  - it: passes Redis_Encryption_Enabled through untouched
+    set:
+      global.env.Redis_Encryption_Enabled: "true"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: Redis_Encryption_Enabled, value: "true" }
+
+  - it: keeps a user-supplied Redis_Encryption_* when redis is off
+    set:
+      global.dependencies.redis: false
+      global.env.Redis_Encryption_ServiceKeys: mine
+      applications.api.initContainers:
+        - name: init
+          image: busybox
+          command: ["sh"]
+          args: ["-c", "true"]
+          env: { Redis_Encryption_ServiceKeys: init-mine }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: Redis_Encryption_ServiceKeys, value: mine }
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content: { name: Redis_Encryption_ServiceKeys, value: init-mine }
+
+  - it: the chart value is the single source when redis is on (user copy dropped, no duplicate name)
+    set:
+      global.env.Redis_Encryption_ServiceKeys: mine
+      applications.api.env.Redis_Encryption_SharedKeys: mine
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=="Redis_Encryption_SharedKeys" && @.value=="mine")]
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=="Redis_Encryption_ServiceKeys" && @.value=="mine")]
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_ServiceKeys
+            value: "vault:secrets/data/dev/address/shared/redisencryptionkeys#value"
+
+  - it: two applications of one stack get the same ServiceKeys path
+    set:
+      applications.admin-api:
+        deploymentType: deployment
+        image: { registry: r, repository: admin-api, tag: "1.0.0" }
+    asserts:
+      - documentSelector: { path: metadata.name, value: address-api }
+        contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_ServiceKeys
+            value: "vault:secrets/data/dev/address/shared/redisencryptionkeys#value"
+      - documentSelector: { path: metadata.name, value: address-admin-api }
+        contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_ServiceKeys
+            value: "vault:secrets/data/dev/address/shared/redisencryptionkeys#value"
+
+  - it: init containers get the vars and drop a user copy of them
+    set:
+      applications.api.initContainers:
+        - name: init
+          image: busybox
+          command: ["sh"]
+          args: ["-c", "true"]
+          env: { Redis_Encryption_ServiceKeys: mine }
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content:
+            name: Redis_Encryption_SharedKeys
+            value: "vault:secrets/data/dev/shared/redisencryptionkeys#value"
+      - notExists:
+          path: spec.template.spec.initContainers[0].env[?(@.name=="Redis_Encryption_ServiceKeys" && @.value=="mine")]
+
+---
+suite: Redis encryption keys injection on a Rollout
+templates:
+  - rollout.yaml
+set:
+  global:
+    appStack: Address
+    language: csharp
+    dependencies: { redis: true }
+  environment: { name: dev }
+  applications.api:
+    deploymentType: rollout
+    networking: { istio: { offloadOperatorEnabled: false } }
+    image: { registry: r, repository: api, tag: "1.0.0" }
+tests:
+  - it: injects both vars
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_SharedKeys
+            value: "vault:secrets/data/dev/shared/redisencryptionkeys#value"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_ServiceKeys
+            value: "vault:secrets/data/dev/address/shared/redisencryptionkeys#value"
+
+---
+suite: Redis encryption keys injection on a StatefulSet
+templates:
+  - statefulset.yaml
+set:
+  global:
+    appStack: Address
+    language: csharp
+    dependencies: { redis: true }
+  environment: { name: dev }
+  applications.api:
+    deploymentType: statefulset
+    image: { registry: r, repository: api, tag: "1.0.0" }
+tests:
+  - it: main container gets both vars
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_SharedKeys
+            value: "vault:secrets/data/dev/shared/redisencryptionkeys#value"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Redis_Encryption_ServiceKeys
+            value: "vault:secrets/data/dev/address/shared/redisencryptionkeys#value"
+
+  - it: main container drops a user copy
+    set:
+      global.env.Redis_Encryption_SharedKeys: mine
+      applications.api.env.Redis_Encryption_ServiceKeys: mine
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.value=="mine")]
+
+  - it: disableLanguageSecrets removes both vars
+    set:
+      global.disableLanguageSecrets: true
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=="Redis_Encryption_SharedKeys")]
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=="Redis_Encryption_ServiceKeys")]
+
+---
+suite: Redis encryption keys are not injected into Jobs
+templates:
+  - jobs.yaml
+set:
+  global:
+    appStack: Address
+    language: csharp
+    dependencies: { redis: true }
+  environment: { name: dev }
+tests:
+  - it: a Job keeps a hand-set value and gets no chart var
+    set:
+      jobs:
+        - name: migrate
+          image: { registry: r, repository: migrate, tag: "1.0.0" }
+          env: { Redis_Encryption_SharedKeys: mine }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: Redis_Encryption_SharedKeys, value: mine }
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=="Redis_Encryption_ServiceKeys")]

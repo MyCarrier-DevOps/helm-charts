@@ -25,7 +25,7 @@
 ## @extra global.dependencies Dependency flags to control infrastructure resources
 ## @param global.dependencies.mongodb Enable MongoDB dependency
 ## @param global.dependencies.elasticsearch Enable Elasticsearch dependency
-## @param global.dependencies.redis Enable Redis dependency
+## @param global.dependencies.redis Enable Redis dependency. A csharp stack then gets Redis_Encryption_SharedKeys and Redis_Encryption_ServiceKeys from Vault; both secrets `{env}/shared/redisencryptionkeys` and `{env}/{appStack}/shared/redisencryptionkeys` (field `value`) must exist first, or pods fail to start
 ## @param global.dependencies.postgres Enable PostgreSQL dependency
 ## @param global.dependencies.sqlserver Enable SQL Server dependency
 ## @param global.dependencies.clickhouse Enable ClickHouse dependency
