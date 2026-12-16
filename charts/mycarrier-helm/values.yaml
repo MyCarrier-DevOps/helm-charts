@@ -232,6 +232,8 @@ global:
 
 ## @param environment.name Environment name / namespace (DNS-1123 label). Standard names (dev, preprod, prod, qa, uat, feature-*) have built-in behavior; any other name (e.g. demo) is allowed and treated as a generic environment — configure it explicitly via global.env / application.env / secrets (the same way qa/uat are configured).
 ## @param environment.namespaceOverride Override the Kubernetes namespace (defaults to environment.name if not set)
+## @param environment.class The stage the environment serves (dev, preprod or prod), passed in by chart-renderer; selects the slip's tests step of a test trigger. Do not set it in a stack's values
+## @param environment.role The environment's role in the release (primary or secondary), passed in by chart-renderer; the tests of a secondary environment do not change the slip's tests step. Do not set it in a stack's values
 ## @param environment.dependencyenv Environment name for dependencies
 ## @extra environment.domainOverride Domain override configuration
 ## @param environment.domainOverride.enabled Whether to override the default domain (default domains: mycarrier.dev for non-prod, mycarriertms.com for prod)
@@ -239,6 +241,8 @@ global:
 environment:
   name: "dev"
   namespaceOverride: ""
+  class: ""
+  role: ""
   dependencyenv: "dev"
   domainOverride:
     enabled: false

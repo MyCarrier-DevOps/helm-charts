@@ -126,7 +126,7 @@ By convention there are no `helm/values.{env}.yaml` files at root level — all 
 
 For each `environments[]` entry, mc-environment builds the values of the generated Application:
 1. Root-level `global` from `helm/values.yaml`, with `environments[].global` merged over it. `environments[].global` cannot set `deploymentStrategy`: the render fails, because the repository's `deployment-strategy` property sets it for every environment
-2. `environments[].environment`, with `name` set to the entry's `name`
+2. `environments[].environment`, with `name` set to the entry's `name`. It cannot set `class` or `role`: the render fails, because the pipeline sets them
 3. `environments[].applications`, `jobs`, `cronjobs`, `secrets`, `infrastructure`, `dependencyDeployments`, `extraObjects` and the platform flags (see [mc-environment Specific Properties](#mc-environment-specific-properties)), unchanged
 4. The root-level `alerts`, unchanged and the same for every entry
 
@@ -322,6 +322,8 @@ environment:
 | `disableOtelAutoinstrumentation`, `manualOtelConfig` | `true`, `false` | See [OpenTelemetry](#opentelemetry) |
 
 The pipeline sets `global.gitbranch`, `global.branchlabel`, `global.commitDeployed`, `global.correlationId`, `global.v2migration` and `global.argoEventsInstance` on every render; do not set them in values files.
+
+The same holds for `environment.class` (`dev`, `preprod` or `prod`: the stage the environment serves) and `environment.role` (`primary`, or `secondary` for an environment released together with another one, as `qa` is with `prod`). Test triggers send them to TestEngine: the class selects the slip's tests step, and the tests of a secondary environment run and report as usual but do not change that step. Scheduled test definitions send neither.
 
 ### Language secrets
 
