@@ -637,7 +637,7 @@ tests:
         correlationId: corr-1
         language: csharp
       environment:
-        name: preprod
+        name: uat  # preprod refuses enableDebugMode (DEVOPS-446)
       applications:
         api:
           deploymentType: rollout

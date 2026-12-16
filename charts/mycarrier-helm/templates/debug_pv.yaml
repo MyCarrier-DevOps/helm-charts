@@ -3,6 +3,7 @@
 {{- range $appName, $appValues := .Values.applications }}
 {{- $appContext := (merge (dict "appName" $appName "application" $appValues "ctx" $globalCtx) $) }}
 {{ if $appValues.enableDebugMode }}
+{{- include "helm.debugModeGuard" $appContext }}
 {{- $fullName := include "helm.fullname" $appContext }}
 {{- $namespace := include "helm.namespace" $ }}
 ---

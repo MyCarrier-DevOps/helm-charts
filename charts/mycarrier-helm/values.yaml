@@ -360,7 +360,7 @@ applications: {}
 #   # ----------------------------------------------------------------------------
 #   # Basic Application Settings
 #   # ----------------------------------------------------------------------------
-#   enableDebugMode: false
+#   enableDebugMode: false  # Privileged debug sidecar; the render fails in prod, data and preprod
 #   isFrontend: false
 #   forceOffload: false
 #   deploymentType: "deployment"  # Options: deployment, statefulset, rollout
