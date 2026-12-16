@@ -164,16 +164,60 @@ where the call-site dot exposes both `.Values.global.env` and `.application.env`
 {{- end -}}
 {{- end -}}
 {{- range $key, $value := $merged }}
-- name: "{{ $key }}"
-  {{- if kindIs "map" $value }}
-  {{- if or (hasKey $value "valueFrom") (hasKey $value "value") }}
-  {{ toYaml $value | indent 2 | trim }}
+{{ include "helm.env.entry" (dict "name" $key "value" $value "root" $) }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+One env list entry from a user-set value: a string (rendered through tpl against .root), or a map that holds a
+value, a valueFrom, or the body of a valueFrom.
+*/}}
+{{- define "helm.env.entry" -}}
+- name: "{{ .name }}"
+  {{- if kindIs "map" .value }}
+  {{- if or (hasKey .value "valueFrom") (hasKey .value "value") }}
+  {{ toYaml .value | indent 2 | trim }}
   {{- else }}
   valueFrom:
-    {{ toYaml $value | indent 4 | trim }}
+    {{ toYaml .value | indent 4 | trim }}
   {{- end }}
   {{- else }}
-  value: "{{ tpl (toString $value) $ }}"
+  value: "{{ tpl (toString .value) .root }}"
   {{- end }}
+{{- end -}}
+
+{{/*
+Redis_Encryption_Enabled, the consumer's on/off switch: a Vault default under the conditions helm.lang.vars.csharp
+uses for the Redis_Encryption_* keys. Unlike those keys, the chart does not own this name. A value the user sets
+wins, so no omit list drops it and the default renders only when nothing else sets the name.
+
+Call it next to helm.lang.vars with (dict "root" $), and add "initEnv" <the init container's env> for an init
+container. global.env and application.env do not reach an init container, so for this one name it renders their
+value in place of the default: a value set once covers the whole pod. A main container already gets that value
+from helm.application.env, and every container gets a secrets.individual entry from helm.vault.
+*/}}
+{{- define "helm.redis.encryptionEnabled.env" -}}
+{{- $name := "Redis_Encryption_Enabled" -}}
+{{- $root := .root -}}
+{{- $global := $root.Values.global -}}
+{{- if and (eq $global.language "csharp") (not $global.disableLanguageSecrets) $global.dependencies.redis -}}
+{{- $ownEnv := .initEnv | default dict -}}
+{{- $fromVault := false -}}
+{{- range (dig "individual" list ($root.Values.secrets | default dict)) -}}
+{{- if eq (toString .envVarName) $name -}}
+{{- $fromVault = true -}}
+{{- end -}}
+{{- end -}}
+{{- if not (or $fromVault (hasKey $ownEnv $name)) -}}
+{{- /* application.env wins over global.env, as in helm.application.env */ -}}
+{{- $appEnv := $root.application.env | default dict -}}
+{{- $userEnv := ternary $appEnv ($global.env | default dict) (hasKey $appEnv $name) -}}
+{{- if not (hasKey $userEnv $name) -}}
+- name: {{ $name }}
+  value: "vault:secrets/data/{{ include "helm.metaEnvironment" $root }}/shared/redisencryptionenabled#value"
+{{- else if hasKey . "initEnv" -}}
+{{ include "helm.env.entry" (dict "name" $name "value" (get $userEnv $name) "root" $root) }}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}

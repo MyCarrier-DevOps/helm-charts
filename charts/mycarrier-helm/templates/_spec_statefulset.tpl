@@ -62,6 +62,9 @@ template:
           {{- toYaml .args | nindent 10 }}
         env:
           {{ include "helm.lang.vars" $ | indent 10 | trim }}
+          {{- with include "helm.redis.encryptionEnabled.env" (dict "root" $ "initEnv" .env) }}
+          {{ . | indent 10 | trim }}
+          {{- end }}
           {{- with include "helm.mongodb.env" (dict "root" $ "env" .env) }}
           {{ . | indent 10 | trim }}
           {{- end }}
@@ -128,6 +131,9 @@ template:
         {{- end }}
         env:
           {{ include "helm.lang.vars" . | indent 10 | trim }}
+          {{- with include "helm.redis.encryptionEnabled.env" (dict "root" $) }}
+          {{ . | indent 10 | trim }}
+          {{- end }}
           {{- with include "helm.mongodb.env" (dict "root" $ "env" (merge (dict) (.application.env | default dict) ($.Values.global.env | default dict))) }}
           {{ . | indent 10 | trim }}
           {{- end }}
