@@ -141,6 +141,11 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content: { name: Redis_Encryption_Enabled, value: "true" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: Redis_Encryption_Enabled }
+          any: true
+          count: 1
 
   - it: keeps a user-supplied Redis_Encryption_* when redis is off
     set:

@@ -1,0 +1,382 @@
+suite: Redis_Encryption_Enabled default on a Deployment
+templates:
+  - deployment.yaml
+set:
+  global:
+    appStack: Address
+    language: csharp
+    dependencies: { redis: true }
+  environment: { name: dev }
+  applications.api:
+    deploymentType: deployment
+    image: { registry: r, repository: api, tag: "1.0.0" }
+    initContainers: [{ name: init, image: busybox, command: [sh], args: [-c, 'true'] }]
+tests:
+  - it: defaults to the dev Vault value for environment dev, on main and init containers
+    set:
+      environment.name: dev
+    asserts: &defaultDev
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/dev/shared/redisencryptionenabled#value" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/dev/shared/redisencryptionenabled#value" } }
+
+  - it: defaults to the preprod Vault value for environment preprod, on main and init containers
+    set:
+      environment.name: preprod
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/preprod/shared/redisencryptionenabled#value" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/preprod/shared/redisencryptionenabled#value" } }
+
+  - it: defaults to the prod Vault value for environment prod, on main and init containers
+    set:
+      environment.name: prod
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/prod/shared/redisencryptionenabled#value" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/prod/shared/redisencryptionenabled#value" } }
+
+  - it: defaults to the dev Vault value for environment feature42, on main and init containers
+    set:
+      environment.name: feature42
+    asserts: *defaultDev
+
+  - it: is absent when redis is off
+    set:
+      global.dependencies.redis: false
+    asserts: &absent
+      - notContains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true }
+      - notContains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true }
+
+  - it: keeps only the hand-set values when redis is off (init does not inherit global.env)
+    set:
+      global.dependencies.redis: false
+      global.env.Redis_Encryption_Enabled: "mine"
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "mine" } }
+      - notContains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true }
+
+  - it: is absent when the language is nodejs
+    set:
+      global.language: nodejs
+    asserts: *absent
+
+  - it: keeps only the hand-set values when the language is nodejs (init does not inherit global.env)
+    set:
+      global.language: nodejs
+      global.env.Redis_Encryption_Enabled: "mine"
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "mine" } }
+      - notContains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true }
+
+  - it: is absent when language secrets are disabled
+    set:
+      global.disableLanguageSecrets: true
+    asserts: *absent
+
+  - it: keeps only the hand-set values when language secrets are disabled (init does not inherit global.env)
+    set:
+      global.disableLanguageSecrets: true
+      global.env.Redis_Encryption_Enabled: "mine"
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "mine" } }
+      - notContains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true }
+
+  - it: a global.env opt-out wins on main and init containers
+    set:
+      global.env.Redis_Encryption_Enabled: "false"
+    asserts: &optOut
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+
+  - it: an application env opt-out wins on main and init containers
+    set:
+      applications.api.env.Redis_Encryption_Enabled: "false"
+    asserts: *optOut
+
+  - it: application env beats global.env on main and init containers
+    set:
+      global.env.Redis_Encryption_Enabled: "true"
+      applications.api.env.Redis_Encryption_Enabled: "false"
+    asserts: *optOut
+
+  - it: an empty user value still counts as set
+    set:
+      global.env.Redis_Encryption_Enabled: ""
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "" } }
+
+  - it: a templated global.env value renders the same on main and init containers
+    set:
+      global.env.Redis_Encryption_Enabled: '{{ .Values.environment.name }}-switch'
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "dev-switch" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "dev-switch" } }
+
+  - it: a valueFrom entry renders the same on main and init containers
+    set:
+      applications.api.env.Redis_Encryption_Enabled: { valueFrom: { configMapKeyRef: { name: cm, key: k } } }
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, valueFrom: { configMapKeyRef: { name: cm, key: k } } } }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, valueFrom: { configMapKeyRef: { name: cm, key: k } } } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+
+  - it: an init container's own value wins over global.env
+    set:
+      applications.api.initContainers: [{ name: init, image: busybox, command: [sh], args: [-c, 'true'], env: { Redis_Encryption_Enabled: "true" } }]
+      global.env.Redis_Encryption_Enabled: "false"
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "true" } }
+
+  - it: an init container's own value leaves the main container on the default
+    set:
+      applications.api.initContainers: [{ name: init, image: busybox, command: [sh], args: [-c, 'true'], env: { Redis_Encryption_Enabled: "false" } }]
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/dev/shared/redisencryptionenabled#value" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+
+  - it: an individual secret with the name replaces the default
+    set:
+      secrets.individual: [{ envVarName: Redis_Encryption_Enabled, path: secrets/team/toggle }]
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/team/toggle#value" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/team/toggle#value" } }
+
+  - it: an init container gets no global.env copy next to an individual secret with the name
+    set:
+      secrets.individual: [{ envVarName: Redis_Encryption_Enabled, path: secrets/team/toggle }]
+      global.env.Redis_Encryption_Enabled: "false"
+    asserts:
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/team/toggle#value" } }
+
+  - it: an individual secret with another name leaves the default
+    set:
+      secrets.individual: [{ envVarName: Other, path: secrets/team/other }]
+    asserts: *defaultDev
+
+  - it: one application's opt-out leaves another application on the default
+    set:
+      applications.api.env.Redis_Encryption_Enabled: "false"
+      applications.worker:
+        deploymentType: deployment
+        image: { registry: r, repository: worker, tag: "1.0.0" }
+    asserts:
+      - documentSelector: { path: metadata.name, value: address-api }
+        contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+      - documentSelector: { path: metadata.name, value: address-worker }
+        contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/dev/shared/redisencryptionenabled#value" } }
+
+---
+suite: Redis_Encryption_Enabled default on a Rollout
+templates:
+  - rollout.yaml
+set:
+  global:
+    appStack: Address
+    language: csharp
+    dependencies: { redis: true }
+  environment: { name: dev }
+  applications.api:
+    deploymentType: rollout
+    networking: { istio: { offloadOperatorEnabled: false } }
+    image: { registry: r, repository: api, tag: "1.0.0" }
+    initContainers: [{ name: init, image: busybox, command: [sh], args: [-c, 'true'] }]
+tests:
+  - it: defaults to the Vault value on main and init containers
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/dev/shared/redisencryptionenabled#value" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/dev/shared/redisencryptionenabled#value" } }
+
+  - it: a global.env opt-out wins on main and init containers
+    set:
+      global.env.Redis_Encryption_Enabled: "false"
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+
+  - it: an application env opt-out wins on main and init containers
+    set:
+      applications.api.env.Redis_Encryption_Enabled: "false"
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+
+  - it: an init container's own value wins over global.env
+    set:
+      applications.api.initContainers: [{ name: init, image: busybox, command: [sh], args: [-c, 'true'], env: { Redis_Encryption_Enabled: "true" } }]
+      global.env.Redis_Encryption_Enabled: "false"
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "true" } }
+
+  - it: is absent when redis is off
+    set:
+      global.dependencies.redis: false
+    asserts:
+      - notContains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true }
+      - notContains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true }
+
+  - it: an individual secret with the name replaces the default
+    set:
+      secrets.individual: [{ envVarName: Redis_Encryption_Enabled, path: secrets/team/toggle }]
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/team/toggle#value" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/team/toggle#value" } }
+
+---
+suite: Redis_Encryption_Enabled default on a StatefulSet
+templates:
+  - statefulset.yaml
+set:
+  global:
+    appStack: Address
+    language: csharp
+    dependencies: { redis: true }
+  environment: { name: dev }
+  applications.api:
+    deploymentType: statefulset
+    image: { registry: r, repository: api, tag: "1.0.0" }
+    initContainers: [{ name: init, image: busybox, command: [sh], args: [-c, 'true'] }]
+tests:
+  - it: defaults to the Vault value on main and init containers
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/dev/shared/redisencryptionenabled#value" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/dev/shared/redisencryptionenabled#value" } }
+
+  - it: a global.env opt-out wins on main and init containers
+    set:
+      global.env.Redis_Encryption_Enabled: "false"
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+
+  - it: an application env opt-out wins on main and init containers
+    set:
+      applications.api.env.Redis_Encryption_Enabled: "false"
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+
+  - it: an init container's own value wins over global.env
+    set:
+      applications.api.initContainers: [{ name: init, image: busybox, command: [sh], args: [-c, 'true'], env: { Redis_Encryption_Enabled: "true" } }]
+      global.env.Redis_Encryption_Enabled: "false"
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "true" } }
+
+  - it: is absent when redis is off
+    set:
+      global.dependencies.redis: false
+    asserts:
+      - notContains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true }
+      - notContains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true }
+
+  - it: an individual secret with the name replaces the default
+    set:
+      secrets.individual: [{ envVarName: Redis_Encryption_Enabled, path: secrets/team/toggle }]
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/team/toggle#value" } }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.initContainers[0].env", content: { name: Redis_Encryption_Enabled, value: "vault:secrets/data/team/toggle#value" } }
+
+---
+suite: Redis_Encryption_Enabled default is not injected into a Job
+templates:
+  - jobs.yaml
+set:
+  global:
+    appStack: Address
+    language: csharp
+    dependencies: { redis: true }
+  environment: { name: dev }
+tests:
+  - it: gets no chart var
+    set:
+      jobs:
+        - name: migrate
+          image: { registry: r, repository: migrate, tag: "1.0.0" }
+    asserts:
+      - notContains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true }
+
+  - it: keeps a hand-set value once
+    set:
+      jobs:
+        - name: migrate
+          image: { registry: r, repository: migrate, tag: "1.0.0" }
+          env: { Redis_Encryption_Enabled: "false" }
+    asserts:
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
+
+---
+suite: Redis_Encryption_Enabled default is not injected into a CronJob
+templates:
+  - cronjob.yaml
+set:
+  global:
+    appStack: Address
+    language: csharp
+    dependencies: { redis: true }
+  environment: { name: dev }
+tests:
+  - it: gets no chart var
+    set:
+      cronjobs:
+        - name: migrate
+          schedule: '0 0 * * *'
+          image: { registry: r, repository: migrate, tag: "1.0.0" }
+    asserts:
+      - notContains: { path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true }
+
+  - it: keeps a hand-set value once
+    set:
+      cronjobs:
+        - name: migrate
+          schedule: '0 0 * * *'
+          image: { registry: r, repository: migrate, tag: "1.0.0" }
+          env: { Redis_Encryption_Enabled: "false" }
+    asserts:
+      - contains: { path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled }, any: true, count: 1 }
+      - contains: { path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: { name: Redis_Encryption_Enabled, value: "false" } }
