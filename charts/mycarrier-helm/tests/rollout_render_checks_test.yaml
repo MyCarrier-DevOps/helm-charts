@@ -181,7 +181,7 @@ tests:
         appStack: test-stack
         language: csharp
       environment:
-        name: preprod
+        name: uat  # preprod refuses enableDebugMode (DEVOPS-446)
       applications:
         api:
           deploymentType: rollout

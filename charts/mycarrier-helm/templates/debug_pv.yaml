@@ -3,6 +3,11 @@
 {{- range $appName, $appValues := .Values.applications }}
 {{- $appContext := (merge (dict "appName" $appName "application" $appValues "ctx" $globalCtx) $) }}
 {{ if $appValues.enableDebugMode }}
+{{- /* The only call of helm.debugModeGuard (DEVOPS-446). The sidecar (_spec_workload.tpl, _spec_statefulset.tpl) and
+       debug_pvc.yaml render under the same enableDebugMode condition, and Argo CD renders the whole chart, so this call
+       fails the render for every application with debug mode on in prod, data or preprod. Keep it here, under the same
+       condition, if this template changes. */}}
+{{- include "helm.debugModeGuard" $appContext }}
 {{- $fullName := include "helm.fullname" $appContext }}
 {{- $namespace := include "helm.namespace" $ }}
 ---

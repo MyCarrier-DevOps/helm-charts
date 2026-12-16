@@ -398,6 +398,18 @@
               }
             ]
           },
+          "enableDebugMode": {
+            "oneOf": [
+              {
+                "type": "boolean",
+                "description": "Adds the dotnet-debug-tools sidecar to every pod of the application, plus a debug volume mount and a 10Gi azureblob-fuse-premium PersistentVolume and claim. The sidecar runs privileged, with allowPrivilegeEscalation and SYS_PTRACE, so it can read the application's memory. Allowed only in dev, qa, uat and feature environments: the render fails when the environment name or the namespace starts with prod, data or preprod. Also refused while migratingToRollouts is set. Turn it off when the debugging is done.",
+                "default": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "istioDisabled": {
             "oneOf": [
               {

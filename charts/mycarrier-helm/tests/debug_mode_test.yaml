@@ -1,0 +1,144 @@
+suite: enableDebugMode is refused in prod, data and preprod (DEVOPS-446)
+templates:
+  - debug_pv.yaml
+  - debug_pvc.yaml
+  - deployment.yaml
+set:
+  global:
+    appStack: test-stack
+    language: nodejs
+  applications:
+    api:
+      deploymentType: deployment
+      enableDebugMode: true
+      image:
+        registry: registry.example.com
+        repository: api
+        tag: "1.0.0"
+tests:
+  - it: refuses enableDebugMode in prod
+    template: debug_pv.yaml
+    set:
+      environment:
+        name: prod
+    asserts:
+      - failedTemplate:
+          errorPattern: "application 'api': enableDebugMode is not allowed in environment 'prod' \\(namespace 'prod'\\)"
+
+  - it: refuses enableDebugMode in a prod-named environment other than prod
+    template: debug_pv.yaml
+    set:
+      environment:
+        name: prodactive
+    asserts:
+      - failedTemplate:
+          errorPattern: "enableDebugMode is not allowed in environment 'prodactive'"
+
+  - it: refuses enableDebugMode when only the namespace is in the prod cluster
+    template: debug_pv.yaml
+    set:
+      environment:
+        name: dev
+        namespaceOverride: prod-integrations
+    asserts:
+      - failedTemplate:
+          errorPattern: "enableDebugMode is not allowed in environment 'dev' \\(namespace 'prod-integrations'\\)"
+
+  - it: refuses enableDebugMode in the data cluster
+    template: debug_pv.yaml
+    set:
+      environment:
+        name: data
+    asserts:
+      - failedTemplate:
+          errorPattern: "enableDebugMode is not allowed in environment 'data'"
+
+  - it: renders nothing for debug mode in prod when it is off
+    template: debug_pv.yaml
+    set:
+      environment:
+        name: prod
+      applications:
+        api:
+          enableDebugMode: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: refuses enableDebugMode in preprod
+    template: debug_pv.yaml
+    set:
+      environment:
+        name: preprod
+    asserts:
+      - failedTemplate:
+          errorPattern: "enableDebugMode is not allowed in environment 'preprod' \\(namespace 'preprod'\\)"
+
+  - it: refuses enableDebugMode in a preprod tenant environment
+    template: debug_pv.yaml
+    set:
+      environment:
+        name: preprod-saia
+    asserts:
+      - failedTemplate:
+          errorPattern: "enableDebugMode is not allowed in environment 'preprod-saia'"
+
+  - it: renders the debug PersistentVolume in uat
+    template: debug_pv.yaml
+    set:
+      environment:
+        name: uat
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: PersistentVolume
+      - equal:
+          path: metadata.name
+          value: pv-test-stack-api
+      - equal:
+          path: spec.csi.volumeHandle
+          value: test-stack-api_debug
+
+  - it: renders the debug PersistentVolumeClaim in a feature environment
+    template: debug_pvc.yaml
+    set:
+      environment:
+        name: feature14
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: PersistentVolumeClaim
+      - equal:
+          path: spec.volumeName
+          value: pv-test-stack-api-feature14
+
+  - it: adds the privileged sidecar, the mount and the volume in dev
+    template: deployment.yaml
+    set:
+      environment:
+        name: dev
+    asserts:
+      - contains:
+          path: spec.template.spec.containers
+          content:
+            name: dotnet-debug-tools
+          any: true
+      - equal:
+          path: spec.template.spec.containers[1].securityContext.privileged
+          value: true
+      - contains:
+          path: spec.template.spec.containers[1].securityContext.capabilities.add
+          content: SYS_PTRACE
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: debug
+            mountPath: /debug
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: debug
+            persistentVolumeClaim:
+              claimName: pvc-test-stack-api
