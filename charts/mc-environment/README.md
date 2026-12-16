@@ -10,6 +10,8 @@
    - global defaults from `values.yaml` → `.Values.global`
    - optional per-environment overrides under `environments[].global`
      (`environments[].global` cannot set `deploymentStrategy`; the render fails if it does, because the repository's `deployment-strategy` property sets it for every environment)
+   - optional `environments[].environment` settings, with `name` set from the entry
+     (it cannot set `class` or `role`; the render fails if it does, because the pipeline sets them on every render)
    - optional extra values supplied alongside the environment (for example `applications`, `jobs`, `infrastructure`).
 4. The merged values are serialized into the Argo CD `Application.spec.source.helm.values` field by the ApplicationSet template, so Argo CD deploys `mycarrier-helm` with those settings.
 

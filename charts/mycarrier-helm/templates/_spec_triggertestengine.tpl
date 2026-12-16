@@ -137,6 +137,9 @@ A fourth caller, the scheduled trigger CronJob (scheduledtriggertestengine.yaml,
 testdefinitions hold only its scheduled definition and sets runKind loop and slipStep none, plus three keys of its own:
 environmentName and releaseId (EnvironmentName and ReleaseId, set only when not empty) and omitCorrelationId (true
 leaves CorrelationId out: TestEngine mints it for a loop run and refuses a caller's).
+environment.class and environment.role, which chart-renderer sets (DEVOPS-799), go out as EnvironmentClass and
+EnvironmentRole when not empty: the class selects the slip's tests step, and a secondary environment's run leaves that
+step alone. A loop run sends neither: it writes no step, and its targetEnvironment may be another environment.
 */}}
 {{- define "helm.testtrigger.v1request" -}}
 {{- $run := .testRun | default dict }}
@@ -195,6 +198,10 @@ leaves CorrelationId out: TestEngine mints it for a loop run and refuses a calle
 {{- with $run.requestHeaders }}{{- $_ := set $testEnv "RequestHeaders" . }}{{- end }}
 {{- with $run.environmentName }}{{- $_ := set $testEnv "EnvironmentName" . }}{{- end }}
 {{- with $run.releaseId }}{{- $_ := set $testEnv "ReleaseId" . }}{{- end }}
+{{- if ne (toString $run.runKind) "loop" }}
+{{- with $.Values.environment.class }}{{- $_ := set $testEnv "EnvironmentClass" . }}{{- end }}
+{{- with $.Values.environment.role }}{{- $_ := set $testEnv "EnvironmentRole" . }}{{- end }}
+{{- end }}
 {{- if $run.omitCorrelationId }}{{- $_ := unset $testEnv "CorrelationId" }}{{- end }}
 {{- with index $env.byDefinition $index }}{{- $_ := set $testEnv "EnvVars" . }}{{- end }}
 {{- $test := dict "IsMonolith" false "TestName" .name "StackName" $stackname "ContainerImage" (.containerImage | default "") "ContainerTag" (.containerTag | default "") "HardenedSecurityContext" $hardenedSecurityContext "TestFilters" .filters "Tolerations" $tolerations "NodeAffinity" $nodeAffinity "UseDefaultNodeAffinity" $useDefaultNodeAffinity "SpreadAcrossNodes" $spreadAcrossNodes "PodResources" $podResources "TestEnvironmentVariables" $testEnv }}

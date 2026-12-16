@@ -1,0 +1,114 @@
+suite: Environment class and role on the TestEngine request (DEVOPS-799)
+# chart-renderer sets environment.class (the stage the environment serves) and environment.role (secondary: released
+# together with another environment, as qa is with prod). Every request that writes a slip step carries them.
+templates:
+  - triggertestengine.yaml
+  - scheduledtriggertestengine.yaml
+set:
+  global:
+    appStack: mycarrier
+    language: csharp
+    correlationId: corr-1
+    gitbranch: main
+  environment.name: qa
+  applications:
+    api:
+      image: &image
+        registry: registry.example.com
+        repository: api
+        tag: "1.0.0"
+      ports:
+        http: 8080
+      testtrigger:
+        apikey: vault:DevOps/data/testengine/api#encoded_header
+        testdefinitions:
+          - name: apitests
+            containerImage: testing/mycarrier/api/tests
+            containerTag: 1.0.0
+            secretId: vault:QA/data/app_auth#SecretId
+            filters: [TestCategory=CoreAPI]
+tests:
+  - it: sends both with the v1 request
+    template: triggertestengine.yaml
+    set:
+      environment.class: preprod
+      environment.role: secondary
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: '"EnvironmentClass": "preprod"'
+      - matchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: '"EnvironmentRole": "secondary"'
+
+  - it: sends both with the v2 request
+    template: triggertestengine.yaml
+    set:
+      environment.class: preprod
+      environment.role: secondary
+      applications.api.testtrigger.testdefinitions:
+        - name: apitests
+          containerImage: testing/mycarrier/api/tests
+          containerTag: 1.0.0
+          secretId: vault:QA/data/app_auth#SecretId
+          testEnvironmentTag: CoreAPI
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: '"EnvironmentClass": "preprod"'
+      - matchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: '"EnvironmentRole": "secondary"'
+
+  - it: sends the class with the request that runs after a canary's promotion
+    template: triggertestengine.yaml
+    set:
+      global.deploymentStrategy: canary
+      environment.name: prod
+      environment.class: prod
+      applications.api.deploymentType: rollout
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - matchRegex:
+          path: data["request.json"]
+          pattern: '"EnvironmentClass": "prod"'
+
+  # chart-renderer always passes the keys, empty when it has no value.
+  - it: leaves an empty value out
+    template: triggertestengine.yaml
+    set:
+      environment.class: ""
+      environment.role: ""
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: 'EnvironmentClass|EnvironmentRole'
+
+  # A loop run writes no slip step, and its targetEnvironment may be another environment.
+  - it: leaves both out of a scheduled run
+    template: scheduledtriggertestengine.yaml
+    set:
+      environment.class: preprod
+      environment.role: secondary
+      applications.api.testtrigger.testdefinitions:
+        - name: apitests
+          containerImage: testing/mycarrier/api/tests
+          containerTag: 1.0.0
+          secretId: vault:QA/data/app_auth#SecretId
+          filters: [TestCategory=CoreAPI]
+          schedule: "*/10 * * * *"
+    asserts:
+      - isKind:
+          of: CronJob
+      - notMatchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].command[2]
+          pattern: 'EnvironmentClass|EnvironmentRole'
+
+  - it: refuses another class
+    template: triggertestengine.yaml
+    set:
+      environment.class: staging
+    asserts:
+      - failedTemplate:
+          errorPattern: "class"

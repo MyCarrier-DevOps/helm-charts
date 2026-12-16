@@ -276,6 +276,18 @@
             { "type": "null" }
           ]
         },
+        "class": {
+          "type": "string",
+          "enum": ["", "dev", "preprod", "prod"],
+          "description": "The stage the environment serves, set by chart-renderer on every render; do not set it in a stack's values. Sent to TestEngine as EnvironmentClass, which selects the slip's tests step. Empty: TestEngine derives it from the environment name.",
+          "default": ""
+        },
+        "role": {
+          "type": "string",
+          "enum": ["", "primary", "secondary"],
+          "description": "The environment's role in the release, set by chart-renderer on every render; do not set it in a stack's values. secondary: released together with another environment (qa with prod); its test run is recorded and does not change the slip's tests step. Empty: primary.",
+          "default": ""
+        },
         "dependencyenv": {
           "oneOf": [
             { "type": "string", "description": "Environment name for dependencies", "default": "dev" },

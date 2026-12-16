@@ -129,6 +129,28 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "environments\\[prod\\]\\.global\\.deploymentStrategy: remove it"
+  # chart-renderer writes both into the rendered ApplicationSet (DEVOPS-799). A stack that set them could write another
+  # stage's tests step.
+  - it: refuses a class in an environment's values
+    set:
+      global.appStack: carriers
+      environments:
+        - name: feature14
+          environment:
+            class: prod
+    asserts:
+      - failedTemplate:
+          errorPattern: "environments\\[feature14\\]\\.environment\\.class: remove it"
+  - it: refuses a role in an environment's values
+    set:
+      global.appStack: carriers
+      environments:
+        - name: prod
+          environment:
+            role: secondary
+    asserts:
+      - failedTemplate:
+          errorPattern: "environments\\[prod\\]\\.environment\\.role: remove it"
   # The first mycarrier-helm release with dependencyDeployments; the pipeline sets mycarrierChartVersion on every render.
   - it: deploys mycarrier-helm 4.7.16 when no chart version is set
     values:
