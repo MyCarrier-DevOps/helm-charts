@@ -71,7 +71,7 @@ rendered on 4.5.0 fails on 4.6.0:
 |---|---|
 | An application whose name contains `migration` with `deploymentType: rollout` | Render the migrator through `jobs` with `timing: pre-deploy`: it runs to completion and exits, so it cannot be a canary. |
 
-Since 4.7.3 this refusal is lifted: a long-running migrator application (it runs the migration when it starts and keeps running) may be `deploymentType: rollout` and takes part in the canary. A migrator that exits stays a pre-deploy job. Unlike the pre-deploy job, it gives no start order: the release's other workloads start alongside it, so their readiness must wait for the schema version they need. Set `networking.istio.externalEnabled: false` on it so that it is reachable only inside the cluster.
+Since 4.7.3 this refusal is lifted: a long-running migrator application (it runs the migration when it starts and keeps running) may be `deploymentType: rollout` and takes part in the canary. A migrator that exits stays a pre-deploy job. Unlike the pre-deploy job, it gives no start order: the release's other workloads start alongside it, so their readiness must wait for the schema version they need. Leave `public` unset on it so that it is reachable only inside the cluster.
 
 ## Upgrading to 4.7.0 (Rollouts with the coordinator on)
 
@@ -513,6 +513,7 @@ The chart supports multiple applications within a single release:
 ```yaml
 applications:
   example-api:
+    public: false                          # Public host on the ingress gateway (default false: reachable only inside the cluster)
     isFrontend: false                      # Whether this is a frontend application
     forceOffload: false                    # Whether to force offloading
     staticHostname: "api.example.com"      # Optional static hostname (in feature envs, requires isEnvironmentDeploy: true)
@@ -1532,7 +1533,7 @@ An application is published either through KrakenD or on its own public host,
 never both. With `networking.krakend.enabled: true`, in every environment:
 
 - its VirtualService (in dev, its OffloadBase) binds only `mesh` and keeps only
-  the in-mesh hosts, as with `networking.istio.externalEnabled: false`;
+  the in-mesh hosts, also with `public: true`;
 - rendering **fails** if `networking.istio.externalEnabled: true`,
   `useRootDomain`, `staticHostname`, `networking.istio.hosts` or
   `networking.istio.legacyHostAliases` is set, or if the application is a

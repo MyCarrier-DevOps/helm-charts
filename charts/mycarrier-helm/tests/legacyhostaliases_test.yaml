@@ -15,6 +15,7 @@ tests:
       environment.name: "dev"
       applications: &legacyAliasApp
         testapp:
+          public: true
           deploymentType: deployment
           isFrontend: false
           image:
@@ -98,6 +99,7 @@ tests:
       environment.name: "dev"
       global.appStack: "devopstest"
       global.language: "go"
+      applications.testapp.public: true
       applications.testapp.deploymentType: deployment
       applications.testapp.image.registry: "myregistry.example.com"
       applications.testapp.image.repository: "mycarrier/testapp"

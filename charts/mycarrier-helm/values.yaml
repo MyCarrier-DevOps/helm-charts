@@ -306,7 +306,7 @@ deployment: deployment
 ## Each application is defined as a key-value pair where the key is the application name.
 ## See the comprehensive example configuration below for all available options.
 ##
-## **Basic Settings**: enableDebugMode, isFrontend, language, forceOffload, staticHostname, deploymentType, version, replicas
+## **Basic Settings**: enableDebugMode, public, isFrontend, language, forceOffload, staticHostname, deploymentType, version, replicas
 ## **Container**: image.registry, image.repository, image.tag, pullPolicy, pullSecret
 ## **Resources**: resources.requests.cpu/memory, resources.limits.cpu/memory
 ## **Health Probes**: probes.enableLiveness, probes.enableReadiness, probes.enableStartup (all default true; set to false to disable), custom probe configurations
@@ -365,6 +365,9 @@ applications: {}
 #   # Basic Application Settings
 #   # ----------------------------------------------------------------------------
 #   enableDebugMode: false  # Privileged debug sidecar; the render fails in prod, data and preprod
+#   # Public host on the ingress gateway (default: false, reachable only inside the cluster).
+#   # networking.istio.externalEnabled overrides it; with networking.krakend.enabled the API gateway publishes the app instead.
+#   public: false
 #   isFrontend: false
 #   forceOffload: false
 #   deploymentType: "deployment"  # Options: deployment, statefulset, rollout
@@ -606,9 +609,9 @@ applications: {}
 #     #   - service.istioDisabled is not true (rendering fails otherwise)
 #     # See `helm.krakend.enabled` for the exact gating logic.
 #     #
-#     # An application published through KrakenD has no public host of its own:
-#     # it renders as with networking.istio.externalEnabled: false, and an
-#     # explicit externalEnabled: true fails the render.
+#     # An application published through KrakenD has no public host of its own,
+#     # also with public: true. An explicit networking.istio.externalEnabled: true
+#     # fails the render.
 #     #
 #     # Development workflow: feature environments are intentionally excluded
 #     # from KrakenDAutoConfig rendering. New public API endpoints must be

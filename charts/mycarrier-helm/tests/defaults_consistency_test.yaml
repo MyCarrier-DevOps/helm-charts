@@ -434,6 +434,7 @@ tests:
         name: dev
       applications:
         main-app:
+          public: true
           deploymentType: deployment
           isFrontend: true
           isPrimary: true
@@ -447,6 +448,7 @@ tests:
             istio:
               enabled: true
         admin-app:
+          public: true
           deploymentType: deployment
           isFrontend: true
           isPrimary: false

@@ -326,6 +326,7 @@ tests:
         name: preprod
       applications: &topologyApps
         api:
+          public: true
           deploymentType: rollout
           canaryHealthPath: /health
           image:

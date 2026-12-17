@@ -1,0 +1,106 @@
+suite: An application is public only when its values say so (public)
+templates:
+  - virtualService.yaml
+  - offloadBase.yaml
+set:
+  global:
+    appStack: test-stack
+    language: csharp
+  applications:
+    worker:
+      deploymentType: deployment
+      image: {registry: registry.example.com, repository: worker, tag: "1.0.0"}
+      ports: {http: 8080}
+tests:
+  - it: has no public host when nothing is configured
+    template: virtualService.yaml
+    set:
+      environment.name: prod
+    asserts:
+      - equal:
+          path: spec.gateways
+          value: [mesh]
+      - equal:
+          path: spec.hosts
+          value:
+            - test-stack-worker
+            - test-stack-worker.prod.internal
+
+  - it: has its public host with public true
+    template: virtualService.yaml
+    set:
+      environment.name: prod
+      applications.worker.public: true
+    asserts:
+      - equal:
+          path: spec.gateways
+          value: [mesh, istio-system/default]
+      - contains:
+          path: spec.hosts
+          content: test-stack-worker.api.mycarriertms.com
+
+  # Dev has no chart VirtualService: the offload operator copies the OffloadBase's hosts and gateways into one.
+  - it: has no public host in dev when nothing is configured
+    template: offloadBase.yaml
+    set:
+      environment.name: dev
+    asserts:
+      - equal:
+          path: spec.gateways
+          value: [mesh]
+      - equal:
+          path: spec.hosts
+          value:
+            - test-stack-worker
+            - test-stack-worker.dev.internal
+
+  - it: lets networking.istio.externalEnabled true override public
+    template: virtualService.yaml
+    set:
+      environment.name: prod
+      applications.worker.networking.istio.externalEnabled: true
+    asserts:
+      - contains:
+          path: spec.gateways
+          content: istio-system/default
+      - contains:
+          path: spec.hosts
+          content: test-stack-worker.api.mycarriertms.com
+
+  - it: lets networking.istio.externalEnabled false override public true
+    template: virtualService.yaml
+    set:
+      environment.name: prod
+      applications.worker.public: true
+      applications.worker.networking.istio.externalEnabled: false
+    asserts:
+      - equal:
+          path: spec.gateways
+          value: [mesh]
+      - notContains:
+          path: spec.hosts
+          content: test-stack-worker.api.mycarriertms.com
+
+  # Public through the API gateway, so public true is no contradiction and does not fail.
+  - it: lets networking.krakend.enabled override public true
+    template: virtualService.yaml
+    set:
+      environment.name: prod
+      applications.worker.public: true
+      applications.worker.networking.krakend.enabled: true
+    asserts:
+      - equal:
+          path: spec.gateways
+          value: [mesh]
+      - notContains:
+          path: spec.hosts
+          content: test-stack-worker.api.mycarriertms.com
+
+  - it: names public as the missing value when a public hostname is set on a private application
+    template: virtualService.yaml
+    set:
+      environment.name: prod
+      applications.worker.staticHostname: worker
+    asserts:
+      - failedTemplate:
+          errorPattern: 'application "worker": public is not true, so it has no public host; remove useRootDomain, staticHostname'

@@ -175,6 +175,7 @@ tests:
     set:
       environment.name: "dev"
       applications.snapshot-guard-app:
+        public: true
         enabled: true
         deploymentType: deployment
         image:

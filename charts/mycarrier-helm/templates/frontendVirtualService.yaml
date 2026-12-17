@@ -18,8 +18,7 @@
        Rollouts' trafficRouting (helm.canary.virtualServices builds the same frontend set). */}}
 {{- range $appName, $appValues := $frontendApps }}
 {{- if ne (include "helm.istio.externalEnabled" $appValues) "true" }}
-{{- $krakend := dig "networking" "krakend" "enabled" false $appValues }}
-{{- fail (printf "application %q: %s, but a multi-frontend release routes every frontend application through the shared multi-frontend VirtualService on the ingress gateway; remove isFrontend from it or set %s" $appName (ternary "networking.krakend.enabled is true" "networking.istio.externalEnabled is false" $krakend) (ternary "networking.krakend.enabled to false" "externalEnabled to true" $krakend)) }}
+{{- fail (printf "application %q: %s, but a multi-frontend release routes every frontend application through the shared multi-frontend VirtualService on the ingress gateway; remove isFrontend from it or publish it with public: true (networking.istio.externalEnabled: false and networking.krakend.enabled: true override it)" $appName (include "helm.istio.privateReason" $appValues)) }}
 {{- end }}
 {{- end }}
 {{- $primaryApp := "" }}

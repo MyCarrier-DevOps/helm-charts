@@ -119,12 +119,27 @@ Returns networking.istio.gateway, defaulting to istio-system/default when unset 
 {{/*
 "true" when the application gets a public host on the ingress gateway, else "false".
 Context: the application values dict.
-networking.istio.externalEnabled (default true) decides, except for an application published through KrakenD: its only
-public address is the API gateway, which calls its .internal host. Reads the plain networking.krakend.enabled, not
-helm.krakend.enabled, so a feature environment (where no KrakenDAutoConfig renders) publishes no host either.
+The application's public value (default false) decides, and networking.istio.externalEnabled overrides it when set.
+An application published through KrakenD never has one: its only public address is the API gateway, which calls its
+.internal host. Reads the plain networking.krakend.enabled, not helm.krakend.enabled, so a feature environment (where
+no KrakenDAutoConfig renders) publishes no host either.
 */}}
 {{- define "helm.istio.externalEnabled" -}}
-{{- and (dig "networking" "istio" "externalEnabled" true .) (not (dig "networking" "krakend" "enabled" false .)) -}}
+{{- and (dig "networking" "istio" "externalEnabled" (dig "public" false .) .) (not (dig "networking" "krakend" "enabled" false .)) -}}
+{{- end -}}
+
+{{/*
+Why helm.istio.externalEnabled is "false", for the render's error messages.
+Context: the application values dict.
+*/}}
+{{- define "helm.istio.privateReason" -}}
+{{- if dig "networking" "krakend" "enabled" false . -}}
+networking.krakend.enabled is true
+{{- else if hasKey (dig "networking" "istio" dict .) "externalEnabled" -}}
+networking.istio.externalEnabled is false
+{{- else -}}
+public is not true
+{{- end -}}
 {{- end -}}
 
 {{/*

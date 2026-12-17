@@ -68,6 +68,7 @@ tests:
         name: "dev"
       applications:
         main-app:
+          public: true
           isFrontend: true
           isPrimary: true
           image:
@@ -80,6 +81,7 @@ tests:
             istio:
               enabled: true
         admin-app:
+          public: true
           isFrontend: true
           isPrimary: false
           image:
@@ -111,6 +113,7 @@ tests:
         name: "dev"
       applications:
         main-app:
+          public: true
           isFrontend: true
           isPrimary: true
           image:
@@ -124,6 +127,7 @@ tests:
               enabled: true
               gateway: istio-system/authenticated
         admin-app:
+          public: true
           isFrontend: true
           isPrimary: false
           image:
@@ -154,6 +158,7 @@ tests:
         name: "feature-abc"
       applications:
         main-app:
+          public: true
           isFrontend: true
           isPrimary: true
           image:
@@ -167,6 +172,7 @@ tests:
               enabled: true
               gateway: istio-system/authenticated
         admin-app:
+          public: true
           isFrontend: true
           isPrimary: false
           image:
@@ -202,6 +208,7 @@ tests:
         name: "feature-abc"
       applications:
         main-app:
+          public: true
           isFrontend: true
           isPrimary: true
           image:
@@ -214,6 +221,7 @@ tests:
             istio:
               enabled: true
         admin-app:
+          public: true
           isFrontend: true
           isPrimary: false
           image:
@@ -304,6 +312,7 @@ tests:
         name: "dev"
       applications:
         main-app:
+          public: true
           isFrontend: true
           isPrimary: true
           image:
@@ -316,6 +325,7 @@ tests:
             istio:
               enabled: true
         admin-app:
+          public: true
           isFrontend: true
           isPrimary: false
           image:
@@ -342,6 +352,7 @@ tests:
         name: "dev"
       applications:
         main-app:
+          public: true
           isFrontend: true
           isPrimary: true
           image:
@@ -355,6 +366,7 @@ tests:
               enabled: true
               cloudflareProxied: false
         admin-app:
+          public: true
           isFrontend: true
           isPrimary: false
           image:
@@ -383,6 +395,7 @@ tests:
         name: "dev"
       applications:
         main-app:
+          public: true
           isFrontend: true
           isPrimary: true
           image:
@@ -404,6 +417,7 @@ tests:
                     - uri:
                         prefix: /ui/customer
         admin-app:
+          public: true
           isFrontend: true
           isPrimary: false
           image:
@@ -443,6 +457,7 @@ tests:
         name: "dev"
       applications:
         main-app:
+          public: true
           isFrontend: true
           isPrimary: true
           image:
@@ -461,6 +476,7 @@ tests:
                     - uri:
                         prefix: /api/proxy
         admin-app:
+          public: true
           isFrontend: true
           isPrimary: false
           image:
@@ -496,6 +512,7 @@ tests:
         name: "feature-abc"
       applications:
         main-app:
+          public: true
           isFrontend: true
           isPrimary: true
           image:
@@ -514,6 +531,7 @@ tests:
                     - uri:
                         prefix: /ui/welcome
         admin-app:
+          public: true
           isFrontend: true
           isPrimary: false
           image:
@@ -557,6 +575,7 @@ tests:
         name: "dev"
       applications:
         main-app:
+          public: true
           isFrontend: true
           isPrimary: true
           image:
@@ -577,6 +596,7 @@ tests:
                   rewrite:
                     uri: /index.html
         admin-app:
+          public: true
           isFrontend: true
           isPrimary: false
           image:
@@ -610,6 +630,7 @@ tests:
         name: "prod"
       applications:
         main-app:
+          public: true
           isFrontend: true
           isPrimary: true
           useRootDomain: true
@@ -623,6 +644,7 @@ tests:
             istio:
               enabled: true
         admin-app:
+          public: true
           isFrontend: true
           isPrimary: false
           image:

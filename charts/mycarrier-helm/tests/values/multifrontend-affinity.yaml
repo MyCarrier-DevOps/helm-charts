@@ -11,6 +11,7 @@ environment:
   name: preprod
 applications:
   shell:
+    public: true
     isFrontend: true
     isPrimary: true
     canarySessionAffinity: true
@@ -41,6 +42,7 @@ applications:
         redirects:
           old: shell
   admin:
+    public: true
     isFrontend: true
     canarySessionAffinity: true
     routePrefix: /admin
@@ -53,6 +55,7 @@ applications:
     ports:
       http: 4200
   docs:
+    public: true
     isFrontend: true
     routePrefix: /docs
     deploymentType: deployment

@@ -11,6 +11,7 @@ environment:
   name: prod
 applications:
   web:
+    public: true
     deploymentType: rollout
     replicas: 2
     canaryDarkPreview: true

@@ -37,6 +37,7 @@ tests:
         name: prod
       applications:
         shell:
+          public: true
           isFrontend: true
           isPrimary: true
           image: {registry: registry.example.com, repository: shell, tag: "1.0.0"}
@@ -45,6 +46,7 @@ tests:
             istio:
               externalEnabled: false
         admin:
+          public: true
           isFrontend: true
           routePrefix: /admin
           image: {registry: registry.example.com, repository: admin, tag: "1.0.0"}

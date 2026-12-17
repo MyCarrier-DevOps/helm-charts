@@ -5,6 +5,7 @@ tests:
   - it: omits the env infix in dev
     set:
       environment.name: "dev"
+      applications.wl-api.public: true
       applications.wl-api.deploymentType: deployment
       applications.wl-api.isFrontend: false
       applications.wl-api.image.registry: "r"
@@ -26,6 +27,7 @@ tests:
   - it: omits the env infix in prod (prod domain)
     set:
       environment.name: "prod"
+      applications.wl-api.public: true
       applications.wl-api.deploymentType: deployment
       applications.wl-api.isFrontend: false
       applications.wl-api.image.registry: "r"
@@ -45,6 +47,7 @@ tests:
   - it: omits the env infix in preprod
     set:
       environment.name: "preprod"
+      applications.wl-api.public: true
       applications.wl-api.deploymentType: deployment
       applications.wl-api.isFrontend: false
       applications.wl-api.image.registry: "r"
@@ -64,6 +67,7 @@ tests:
   - it: includes the env infix in a feature environment
     set:
       environment.name: "feature20"
+      applications.wl-api.public: true
       applications.wl-api.deploymentType: deployment
       applications.wl-api.isFrontend: false
       applications.wl-api.image.registry: "r"
@@ -83,6 +87,7 @@ tests:
   - it: includes the env infix in qa (skip-set boundary)
     set:
       environment.name: "qa"
+      applications.wl-api.public: true
       applications.wl-api.deploymentType: deployment
       applications.wl-api.isFrontend: false
       applications.wl-api.image.registry: "r"
@@ -104,6 +109,7 @@ tests:
       environment.name: "feature20"
       environment.domainOverride.enabled: true
       environment.domainOverride.domain: "integratedtm.dev"
+      applications.wl-api.public: true
       applications.wl-api.deploymentType: deployment
       applications.wl-api.isFrontend: false
       applications.wl-api.image.registry: "r"
@@ -125,6 +131,7 @@ tests:
       environment.name: "dev"
       environment.domainOverride.enabled: true
       environment.domainOverride.domain: "integratedtm.dev"
+      applications.wl-api.public: true
       applications.wl-api.deploymentType: deployment
       applications.wl-api.isFrontend: false
       applications.wl-api.image.registry: "r"
@@ -146,6 +153,7 @@ tests:
       environment.name: "dev"
       environment.domainOverride.enabled: true
       environment.domainOverride.domain: "integratedtm.dev"
+      applications.wl-api.public: true
       applications.wl-api.deploymentType: deployment
       applications.wl-api.isFrontend: false
       applications.wl-api.staticHostname: "api"
