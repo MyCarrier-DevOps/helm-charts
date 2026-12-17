@@ -886,6 +886,7 @@ tests:
         name: preprod
       applications:
         shell:
+          public: true
           isFrontend: true
           isPrimary: true
           routePrefix: /
@@ -901,6 +902,7 @@ tests:
           ports:
             http: 4200
         admin:
+          public: true
           isFrontend: true
           routePrefix: /admin
           deploymentType: deployment
@@ -939,6 +941,7 @@ tests:
         name: preprod
       applications:
         shell:
+          public: true
           isFrontend: true
           isPrimary: true
           routePrefix: /
@@ -954,6 +957,7 @@ tests:
           ports:
             http: 4200
         admin:
+          public: true
           isFrontend: true
           routePrefix: /admin
           deploymentType: deployment
@@ -1083,6 +1087,7 @@ tests:
         name: preprod
       applications:
         shell:
+          public: true
           isFrontend: true
           isPrimary: true
           routePrefix: /
@@ -1101,6 +1106,7 @@ tests:
           ports:
             http: 4200
         zadmin:
+          public: true
           isFrontend: true
           routePrefix: /admin
           deploymentType: rollout
@@ -1168,6 +1174,7 @@ tests:
         name: feature20-saia
       applications:
         web:
+          public: true
           isFrontend: true
           isPrimary: true
           routePrefix: /
@@ -1182,6 +1189,7 @@ tests:
           ports:
             http: 4200
         admin:
+          public: true
           isFrontend: true
           routePrefix: /admin
           deploymentType: rollout
@@ -1214,6 +1222,7 @@ tests:
         name: feature20-saia
       applications:
         web:
+          public: true
           isFrontend: true
           isPrimary: true
           routePrefix: /
@@ -1229,6 +1238,7 @@ tests:
           ports:
             http: 4200
         admin:
+          public: true
           isFrontend: true
           routePrefix: /admin
           deploymentType: rollout
@@ -1263,6 +1273,7 @@ tests:
         name: preprod
       applications:
         shell:
+          public: true
           isFrontend: true
           isPrimary: true
           routePrefix: /
@@ -1275,6 +1286,7 @@ tests:
           ports:
             http: 4200
         admin:
+          public: true
           isFrontend: true
           routePrefix: /admin
           deploymentType: deployment

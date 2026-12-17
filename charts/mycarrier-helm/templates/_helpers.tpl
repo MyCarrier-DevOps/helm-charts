@@ -25,8 +25,14 @@
 {{- if and (dig "useRootDomain" false .application) (dig "staticHostname" "" .application) -}}
 {{- fail (printf "application %q: set either useRootDomain or staticHostname, not both" .appName) -}}
 {{- end -}}
-{{- if and (not (dig "networking" "istio" "externalEnabled" true .application)) (or (dig "useRootDomain" false .application) (dig "staticHostname" "" .application) (dig "networking" "istio" "hosts" list .application) (dig "networking" "istio" "legacyHostAliases" list .application)) -}}
-{{- fail (printf "application %q: networking.istio.externalEnabled is false, so it has no public host; remove useRootDomain, staticHostname, networking.istio.hosts and networking.istio.legacyHostAliases, or set externalEnabled to true" .appName) -}}
+{{- if and (dig "networking" "krakend" "enabled" false .application) (dig "networking" "istio" "externalEnabled" false .application) -}}
+{{- fail (printf "application %q: networking.krakend.enabled publishes it through the API gateway, so it has no public host of its own; remove networking.istio.externalEnabled: true" .appName) -}}
+{{- end -}}
+{{- if and (dig "isFrontend" false .application) (not (hasKey .application "public")) (not (hasKey (dig "networking" "istio" dict .application) "externalEnabled")) (not (dig "networking" "krakend" "enabled" false .application)) -}}
+{{- fail (printf "application %q: isFrontend is true but public is not set; set public: true to give it its public host, or public: false to keep it inside the cluster" .appName) -}}
+{{- end -}}
+{{- if and (ne (include "helm.istio.externalEnabled" .application) "true") (or (dig "useRootDomain" false .application) (dig "staticHostname" "" .application) (dig "networking" "istio" "hosts" list .application) (dig "networking" "istio" "legacyHostAliases" list .application)) -}}
+{{- fail (printf "application %q: %s, so it has no public host; remove useRootDomain, staticHostname, networking.istio.hosts and networking.istio.legacyHostAliases, or publish it with public: true (networking.istio.externalEnabled: false and networking.krakend.enabled: true override it)" .appName (include "helm.istio.privateReason" .application)) -}}
 {{- end -}}
 {{- end -}}
 
@@ -329,20 +335,20 @@ or service.istioDisabled).
 {{- $istioEnabled := dig "networking" "istio" "enabled" true .application -}}
 {{- $appIstioDisabled := dig "istioDisabled" false .application -}}
 {{- $serviceIstioDisabled := dig "service" "istioDisabled" false .application -}}
-{{- if and $istioEnabled (not $appIstioDisabled) (not $serviceIstioDisabled) (dig "networking" "istio" "externalEnabled" true .application) -}}
+{{- if and $istioEnabled (not $appIstioDisabled) (not $serviceIstioDisabled) (eq (include "helm.istio.externalEnabled" .application) "true") -}}
 mycarrier.io/gateway: {{ include "helm.istio.gateway" .application }}
 {{- end -}}
 {{- end -}}
 
 {{- define "helm.annotations.virtualservice" -}}
 {{- /* Get cloudflareProxied from application's networking.istio.cloudflareProxied (default: true). An application
-       with networking.istio.externalEnabled false has no public host, so it gets no DNS annotation. */ -}}
+       without a public host (helm.istio.externalEnabled) gets no DNS annotation. */ -}}
 {{- $cloudflareProxied := true -}}
 {{- if .application -}}
   {{- $cloudflareProxied = dig "networking" "istio" "cloudflareProxied" true .application -}}
 {{- end -}}
 {{- /* networking.istio.virtualServiceAnnotations adds extra annotations (string values) to every VirtualService this
-       helper feeds. They are emitted even when externalEnabled is false and win over the cloudflare-proxied entry on
+       helper feeds. They are emitted even without a public host and win over the cloudflare-proxied entry on
        a key conflict. The cloudflare line is written by hand to keep its single-quoted form; the extras go through
        toYaml, and the cloudflare key is skipped when an extra carries it, so a key appears once. Keys with the prefix
        argocd.argoproj.io/ are reserved: the VirtualService templates already write the sync-wave and sync-options
@@ -357,7 +363,7 @@ mycarrier.io/gateway: {{ include "helm.istio.gateway" .application }}
   {{- end -}}
 {{- end -}}
 {{- $lines := list -}}
-{{- if and (or (not .application) (dig "networking" "istio" "externalEnabled" true .application)) (not (hasKey $extras "external-dns.alpha.kubernetes.io/cloudflare-proxied")) -}}
+{{- if and (or (not .application) (eq (include "helm.istio.externalEnabled" .application) "true")) (not (hasKey $extras "external-dns.alpha.kubernetes.io/cloudflare-proxied")) -}}
   {{- $lines = append $lines (printf "external-dns.alpha.kubernetes.io/cloudflare-proxied: '%v'" $cloudflareProxied) -}}
 {{- end -}}
 {{- if $extras -}}

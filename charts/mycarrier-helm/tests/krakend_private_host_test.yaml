@@ -1,0 +1,97 @@
+suite: A KrakenD-published application has no public host (networking.krakend.enabled)
+templates:
+  - virtualService.yaml
+  - offloadBase.yaml
+  - deployment.yaml
+set:
+  global:
+    appStack: test-stack
+    language: csharp
+  applications:
+    public-api:
+      deploymentType: deployment
+      image: {registry: registry.example.com, repository: public-api, tag: "1.0.0"}
+      ports: {http: 8080}
+      networking:
+        krakend:
+          enabled: true
+          gatewayRef: {name: apigateway}
+tests:
+  - it: keeps only the mesh route and the internal host that KrakenD calls
+    template: virtualService.yaml
+    set:
+      environment.name: prod
+    asserts:
+      - equal:
+          path: spec.gateways
+          value: [mesh]
+      - equal:
+          path: spec.hosts
+          value:
+            - test-stack-public-api
+            - test-stack-public-api.prod.internal
+      - notExists:
+          path: metadata.annotations["external-dns.alpha.kubernetes.io/cloudflare-proxied"]
+
+  # Dev has no chart VirtualService: the offload operator copies the OffloadBase's hosts and gateways into one.
+  - it: keeps the public host out of the operator-managed VirtualService in dev
+    template: offloadBase.yaml
+    set:
+      environment.name: dev
+    asserts:
+      - equal:
+          path: spec.gateways
+          value: [mesh]
+      - equal:
+          path: spec.hosts
+          value:
+            - test-stack-public-api
+            - test-stack-public-api.dev.internal
+      - notExists:
+          path: spec.virtualServiceAnnotations["external-dns.alpha.kubernetes.io/cloudflare-proxied"]
+
+  - it: leaves the ingress gateway annotation off the workload
+    template: deployment.yaml
+    set:
+      environment.name: prod
+    asserts:
+      - isKind:
+          of: Deployment
+      - notExists:
+          path: metadata.annotations["mycarrier.io/gateway"]
+      - notExists:
+          path: spec.template.metadata.annotations["mycarrier.io/gateway"]
+
+  - it: names KrakenD as the reason when a public hostname is set too
+    template: virtualService.yaml
+    set:
+      environment.name: prod
+      applications.public-api.staticHostname: api
+    asserts:
+      - failedTemplate:
+          errorPattern: 'application "public-api": networking.krakend.enabled is true, so it has no public host; remove useRootDomain, staticHostname'
+
+  - it: refuses an explicit externalEnabled true instead of ignoring it
+    template: virtualService.yaml
+    set:
+      environment.name: prod
+      applications.public-api.networking.istio.externalEnabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: 'application "public-api": networking.krakend.enabled publishes it through the API gateway'
+
+  # No KrakenDAutoConfig renders in a feature environment; the application is still not published there.
+  - it: has no public host in a feature environment without the offload operator
+    template: virtualService.yaml
+    set:
+      environment.name: feature7
+      applications.public-api.networking.istio.offloadOperatorEnabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.gateways
+          value: [mesh]
+      - equal:
+          path: spec.hosts
+          value: [test-stack-public-api-feature7]

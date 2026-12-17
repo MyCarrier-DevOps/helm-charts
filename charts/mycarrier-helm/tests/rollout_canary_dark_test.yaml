@@ -536,6 +536,7 @@ tests:
         name: preprod
       applications:
         shell:
+          public: true
           deploymentType: rollout
           isFrontend: true
           isPrimary: true
@@ -552,6 +553,7 @@ tests:
           ports:
             http: 4200
         admin:
+          public: true
           deploymentType: deployment
           isFrontend: true
           routePrefix: /admin

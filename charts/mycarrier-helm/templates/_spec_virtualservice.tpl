@@ -50,14 +50,14 @@
 {{- $envName := $.Values.environment.name -}}
 {{- $isFeatureEnv := hasPrefix "feature" $envName -}}
 {{- $internalEnabled := dig "networking" "istio" "internalEnabled" true .application -}}
-{{- $externalEnabled := dig "networking" "istio" "externalEnabled" true .application -}}
+{{- $externalEnabled := eq (include "helm.istio.externalEnabled" .application) "true" -}}
 {{- include "helm.assertExternalHostConfig" (dict "appName" .appName "application" .application) -}}
 hosts:
 - {{ $fullName }}
 {{- if and $metaenv (not $isFeatureEnv) $internalEnabled }}
 - {{ $baseFullName }}.{{ $metaenv }}.internal
 {{- end }}
-{{- /* Public hosts only while the application is reachable from outside the mesh (networking.istio.externalEnabled). */ -}}
+{{- /* Public hosts only while the application is reachable from outside the mesh (helm.istio.externalEnabled). */ -}}
 {{- if not $externalEnabled }}
 {{- else if $isFeatureEnv }}
 - {{ $fullName }}.{{ $domainPrefix }}.{{ $domain }}

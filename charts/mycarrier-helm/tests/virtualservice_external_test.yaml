@@ -2,7 +2,7 @@ suite: VirtualService external exposure (networking.istio.externalEnabled)
 templates:
   - virtualService.yaml
 tests:
-  - it: binds the ingress gateway and a public host by default
+  - it: binds the ingress gateway and a public host with public true
     set:
       global:
         appStack: test-stack
@@ -11,6 +11,7 @@ tests:
         name: prod
       applications:
         api:
+          public: true
           deploymentType: rollout
           image:
             registry: registry.example.com

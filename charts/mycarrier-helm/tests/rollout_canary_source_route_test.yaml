@@ -558,6 +558,7 @@ tests:
     set:
       applications:
         fe1:
+          public: true
           deploymentType: rollout
           replicas: 2
           isFrontend: true
@@ -565,6 +566,7 @@ tests:
           image: {registry: registry.example.com, repository: fe1, tag: "1.0.0"}
           ports: {http: 4200}
         fe2:
+          public: true
           deploymentType: rollout
           replicas: 2
           isFrontend: true

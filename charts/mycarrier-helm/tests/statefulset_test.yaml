@@ -50,6 +50,7 @@ tests:
   - it: should annotate statefulset with the default gateway
     set:
       environment.name: "dev"
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: statefulset
       applications.test-app-api.isFrontend: false
       applications.test-app-api.image.registry: "myregistry.example.com"
@@ -69,6 +70,7 @@ tests:
   - it: should annotate statefulset with a custom gateway
     set:
       environment.name: "dev"
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: statefulset
       applications.test-app-api.isFrontend: false
       applications.test-app-api.image.registry: "myregistry.example.com"
@@ -89,6 +91,7 @@ tests:
   - it: should not annotate statefulset with a gateway when istio is disabled
     set:
       environment.name: "dev"
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: statefulset
       applications.test-app-api.isFrontend: false
       applications.test-app-api.image.registry: "myregistry.example.com"
@@ -154,6 +157,7 @@ tests:
   - it: should let chart-managed pod-template annotations win over colliding user annotations on every reserved surface while passing a benign one through
     set:
       environment.name: "dev"
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: statefulset
       applications.test-app-api.isFrontend: false
       applications.test-app-api.image.registry: "myregistry.example.com"

@@ -5,6 +5,7 @@ tests:
   - it: should create virtual service for istio ingress type
     set:
       environment.name: "dev"
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: deployment
       applications.test-app-api.isFrontend: false
       applications.test-app-api.image.registry: "myregistry.example.com"
@@ -63,6 +64,7 @@ tests:
   - it: should add custom hosts and routes when specified
     set:
       environment.name: "dev"
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: deployment
       applications.test-app-api.isFrontend: false
       applications.test-app-api.staticHostname: "api.custom.domain"
@@ -105,6 +107,7 @@ tests:
   - it: should create feature branch specific virtual service
     set:
       environment.name: "feature-test"
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: deployment
       applications.test-app-api.isFrontend: false
       applications.test-app-api.image.registry: "myregistry.example.com"
@@ -155,6 +158,7 @@ tests:
   - it: should use custom gateway from networking.istio.gateway
     set:
       environment.name: "dev"
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: deployment
       applications.test-app-api.isFrontend: false
       applications.test-app-api.image.registry: "myregistry.example.com"
@@ -175,6 +179,7 @@ tests:
   - it: should apply custom gateway to the offload virtual service in feature environments
     set:
       environment.name: "feature-test"
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: deployment
       applications.test-app-api.isFrontend: false
       applications.test-app-api.image.registry: "myregistry.example.com"
@@ -203,6 +208,7 @@ tests:
     set:
       environment.name: "feature-test"
       isEnvironmentDeploy: true
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: deployment
       applications.test-app-api.isFrontend: false
       applications.test-app-api.staticHostname: "api.custom.domain"
@@ -238,6 +244,7 @@ tests:
     set:
       environment.name: "feature-test"
       isEnvironmentDeploy: true
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: deployment
       applications.test-app-api.isFrontend: false
       applications.test-app-api.image.registry: "myregistry.example.com"
@@ -262,6 +269,7 @@ tests:
     set:
       environment.name: "feature-test"
       isEnvironmentDeploy: false
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: deployment
       applications.test-app-api.isFrontend: false
       applications.test-app-api.staticHostname: "api.custom.domain"
@@ -573,6 +581,7 @@ tests:
   - it: should configure all Istio networking features together
     set:
       environment.name: "dev"
+      applications.full-istio-app.public: true
       applications.full-istio-app.deploymentType: deployment
       applications.full-istio-app.isFrontend: false
       applications.full-istio-app.image.registry: "myregistry.example.com"
@@ -695,6 +704,7 @@ tests:
       global.language: csharp
       environment.name: "feature-test-branch"
       isEnvironmentDeploy: false
+      applications.test-app.public: true
       applications.test-app.deploymentType: deployment
       applications.test-app.staticHostname: "api.custom.domain"
       applications.test-app.image.registry: "test.io"
@@ -721,6 +731,7 @@ tests:
       global.appStack: teststack
       global.language: csharp
       environment.name: "feature-test-branch"
+      applications.test-app.public: true
       applications.test-app.deploymentType: deployment
       applications.test-app.image.registry: "test.io"
       applications.test-app.image.repository: "test/app"
@@ -757,6 +768,7 @@ tests:
   - it: should interpolate tpl expressions in custom hosts
     set:
       environment.name: "dev"
+      applications.tpl-app.public: true
       applications.tpl-app.deploymentType: deployment
       applications.tpl-app.isFrontend: false
       applications.tpl-app.image.registry: "myregistry.example.com"
@@ -841,6 +853,7 @@ tests:
   - it: should render custom routes and interpolated host in single-app offload VS
     set:
       environment.name: "feature-tpl"
+      applications.tpl-app.public: true
       applications.tpl-app.deploymentType: deployment
       applications.tpl-app.isFrontend: false
       applications.tpl-app.image.registry: "myregistry.example.com"
@@ -964,6 +977,7 @@ tests:
       global.appStack: teststack
       global.language: csharp
       environment.name: "feature-test-branch"
+      applications.test-app.public: true
       applications.test-app.deploymentType: deployment
       applications.test-app.image.registry: "test.io"
       applications.test-app.image.repository: "test/app"
@@ -985,6 +999,7 @@ tests:
       environment.name: "prod"
       environment.domainOverride.enabled: true
       environment.domainOverride.domain: "custom.com"
+      applications.combo-api.public: true
       applications.combo-api.deploymentType: deployment
       applications.combo-api.isFrontend: false
       applications.combo-api.staticHostname: "foo"
@@ -1006,6 +1021,7 @@ tests:
     set:
       environment.name: "prod"
       global.appStack: "test"
+      applications.apex-app.public: true
       applications.apex-app.deploymentType: deployment
       applications.apex-app.isFrontend: false
       applications.apex-app.useRootDomain: true
@@ -1031,6 +1047,7 @@ tests:
     set:
       environment.name: "feature-x"
       global.appStack: "test"
+      applications.apex-app.public: true
       applications.apex-app.deploymentType: deployment
       applications.apex-app.isFrontend: false
       applications.apex-app.useRootDomain: true
@@ -1059,6 +1076,7 @@ tests:
       global.appStack: "test"
       environment.domainOverride.enabled: true
       environment.domainOverride.domain: "custom.com"
+      applications.apex-app.public: true
       applications.apex-app.deploymentType: deployment
       applications.apex-app.isFrontend: false
       applications.apex-app.useRootDomain: true

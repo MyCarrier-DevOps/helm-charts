@@ -74,6 +74,7 @@ tests:
       environment.name: "dev"
       global.appStack: "devopstest"
       global.language: "go"
+      applications.routetester.public: true
       applications.routetester.deploymentType: deployment
       applications.routetester.image.registry: "myregistry.example.com"
       applications.routetester.image.repository: "mycarrier/routetester"
@@ -119,6 +120,7 @@ tests:
       environment.name: "dev"
       global.appStack: "devopstest"
       global.language: "go"
+      applications.routetester.public: true
       applications.routetester.deploymentType: deployment
       applications.routetester.image.registry: "myregistry.example.com"
       applications.routetester.image.repository: "mycarrier/routetester"
@@ -143,6 +145,7 @@ tests:
       environment.name: "dev"
       global.appStack: "devopstest"
       global.language: "go"
+      applications.routetester.public: true
       applications.routetester.deploymentType: deployment
       applications.routetester.image.registry: "myregistry.example.com"
       applications.routetester.image.repository: "mycarrier/routetester"
@@ -356,6 +359,7 @@ tests:
       environment.name: "dev"
       global.appStack: "devopstest"
       global.language: "go"
+      applications.apex.public: true
       applications.apex.deploymentType: deployment
       applications.apex.image.registry: "myregistry.example.com"
       applications.apex.image.repository: "mycarrier/apex"
@@ -382,6 +386,7 @@ tests:
       environment.name: "dev"
       global.appStack: "devopstest"
       global.language: "go"
+      applications.routetester.public: true
       applications.routetester.deploymentType: deployment
       applications.routetester.image.registry: "myregistry.example.com"
       applications.routetester.image.repository: "mycarrier/routetester"
@@ -398,6 +403,7 @@ tests:
       environment.name: "dev"
       global.appStack: "devopstest"
       global.language: "go"
+      applications.routetester.public: true
       applications.routetester.deploymentType: deployment
       applications.routetester.image.registry: "myregistry.example.com"
       applications.routetester.image.repository: "mycarrier/routetester"
@@ -415,6 +421,7 @@ tests:
       environment.name: "dev"
       global.appStack: "devopstest"
       global.language: "go"
+      applications.routetester.public: true
       applications.routetester.deploymentType: deployment
       applications.routetester.image.registry: "myregistry.example.com"
       applications.routetester.image.repository: "mycarrier/routetester"

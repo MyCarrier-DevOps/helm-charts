@@ -117,15 +117,41 @@ Returns networking.istio.gateway, defaulting to istio-system/default when unset 
 {{- end -}}
 
 {{/*
+"true" when the application gets a public host on the ingress gateway, else "false".
+Context: the application values dict.
+The application's public value (default false) decides, and networking.istio.externalEnabled overrides it when set.
+An application published through KrakenD never has one: its only public address is the API gateway, which calls its
+.internal host. Reads the plain networking.krakend.enabled, not helm.krakend.enabled, so a feature environment (where
+no KrakenDAutoConfig renders) publishes no host either.
+*/}}
+{{- define "helm.istio.externalEnabled" -}}
+{{- and (dig "networking" "istio" "externalEnabled" (dig "public" false .) .) (not (dig "networking" "krakend" "enabled" false .)) -}}
+{{- end -}}
+
+{{/*
+Why helm.istio.externalEnabled is "false", for the render's error messages.
+Context: the application values dict.
+*/}}
+{{- define "helm.istio.privateReason" -}}
+{{- if dig "networking" "krakend" "enabled" false . -}}
+networking.krakend.enabled is true
+{{- else if hasKey (dig "networking" "istio" dict .) "externalEnabled" -}}
+networking.istio.externalEnabled is false
+{{- else -}}
+public is not true
+{{- end -}}
+{{- end -}}
+
+{{/*
 Renders the gateways block for VirtualService-style specs.
 Context: the application values dict.
-Always emits mesh first, then the resolved ingress gateway unless networking.istio.externalEnabled is false: such an
-application is reachable only inside the mesh (a migrator Rollout, for example).
+Always emits mesh first, then the resolved ingress gateway unless the application has no public host
+(helm.istio.externalEnabled): such an application is reachable only inside the mesh (a migrator Rollout, for example).
 */}}
 {{- define "helm.virtualservice.gateways" -}}
 gateways:
 - mesh
-{{- if dig "networking" "istio" "externalEnabled" true . }}
+{{- if eq (include "helm.istio.externalEnabled" .) "true" }}
 - {{ include "helm.istio.gateway" . }}
 {{- end }}
 {{- end -}}

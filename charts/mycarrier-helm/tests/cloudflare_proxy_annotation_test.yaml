@@ -10,6 +10,7 @@ tests:
         name: "dev"
       applications:
         test-api:
+          public: true
           image:
             registry: "registry.example.com"
             repository: "test-api"
@@ -35,6 +36,7 @@ tests:
         name: "dev"
       applications:
         test-api:
+          public: true
           image:
             registry: "registry.example.com"
             repository: "test-api"
@@ -61,6 +63,7 @@ tests:
         name: "dev"
       applications:
         test-api:
+          public: true
           image:
             registry: "registry.example.com"
             repository: "test-api"
@@ -87,6 +90,7 @@ tests:
         name: "feature-test"
       applications:
         test-api:
+          public: true
           image:
             registry: "registry.example.com"
             repository: "test-api"
@@ -120,6 +124,7 @@ tests:
         name: "feature-test"
       applications:
         test-api:
+          public: true
           image:
             registry: "registry.example.com"
             repository: "test-api"
@@ -152,6 +157,7 @@ tests:
         name: "dev"
       applications:
         api-proxied:
+          public: true
           image:
             registry: "registry.example.com"
             repository: "api-proxied"
@@ -164,6 +170,7 @@ tests:
               cloudflareProxied: true
               offloadOperatorEnabled: false
         api-not-proxied:
+          public: true
           image:
             registry: "registry.example.com"
             repository: "api-not-proxied"

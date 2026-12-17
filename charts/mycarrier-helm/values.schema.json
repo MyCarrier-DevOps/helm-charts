@@ -434,6 +434,11 @@
               }
             ]
           },
+          "public": {
+            "type": "boolean",
+            "description": "Give the application a public host on the ingress gateway. Default false: it is reachable only inside the cluster (mesh route and .internal host). networking.istio.externalEnabled overrides it when set, and an application with networking.krakend.enabled=true never has a public host of its own, since the API gateway publishes it. A private application with useRootDomain, staticHostname, networking.istio.hosts or networking.istio.legacyHostAliases, or a private frontend in a multi-frontend release, fails the render. An application with isFrontend=true must set it, or networking.istio.externalEnabled.",
+            "default": false
+          },
           "staticHostname": {
             "oneOf": [
               {
@@ -1070,8 +1075,7 @@
                           },
                           "externalEnabled": {
                             "type": "boolean",
-                            "description": "Expose the application through the ingress gateway on its public host. When false, its VirtualServices bind only the mesh gateway, keep only the in-mesh hosts (<fullName> and the .internal host) and drop the cloudflare-proxied and mycarrier.io/gateway annotations, so it is reachable only inside the cluster; useRootDomain, staticHostname, networking.istio.hosts and networking.istio.legacyHostAliases then fail the render, as does a frontend application in a multi-frontend release. Set it to false for a migrator Rollout.",
-                            "default": true
+                            "description": "Override of the application's public value; unset, public decides (default false). true exposes the application through the ingress gateway on its public host. false binds its VirtualServices only to the mesh gateway, keeps only the in-mesh hosts (<fullName> and the .internal host) and drops the cloudflare-proxied and mycarrier.io/gateway annotations. With networking.krakend.enabled=true the application never has a public host, and an explicit true fails the render."
                           },
                           "offloadVSEnabled": {
                             "type": "boolean",
@@ -1220,7 +1224,7 @@
                       "enabled": {
                         "type": "boolean",
                         "default": false,
-                        "description": "Render a KrakenDAutoConfig CR for this application."
+                        "description": "Render a KrakenDAutoConfig CR for this application. The application then has no public host of its own (see networking.istio.externalEnabled)."
                       },
                       "name": {
                         "type": "string",

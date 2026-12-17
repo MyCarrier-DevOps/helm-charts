@@ -59,6 +59,7 @@ tests:
     set:
       environment.name: "dev"
       global.correlationId: corr-1
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: rollout
       applications.test-app-api.networking.istio.offloadOperatorEnabled: false
       applications.test-app-api.isFrontend: false
@@ -85,6 +86,7 @@ tests:
     set:
       environment.name: "dev"
       global.correlationId: corr-1
+      applications.test-app-api.public: true
       applications.test-app-api.deploymentType: rollout
       applications.test-app-api.networking.istio.offloadOperatorEnabled: false
       applications.test-app-api.isFrontend: false
