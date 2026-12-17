@@ -490,7 +490,7 @@ Microservices follow predictable URL patterns based on environment:
 - Non-prod URLs contain the environment name segment (`dev` for feature environments)
 - Prod URLs use `api` instead of an environment name
 - `staticHostname: <name>` replaces the default host with `<name>.<domain>`
-- Only an application with `public: true` has an external URL (see Public or private under Networking / Istio)
+- Only an application with `public: true` has an external URL; one published through KrakenD is reached at the API gateway's URL instead (see Public or private under Networking / Istio)
 
 ### In-Cluster (Kubernetes Internal) URLs
 For inter-service communication within the same cluster:
@@ -627,7 +627,7 @@ applications:
 | `annotations` | Custom pod annotations; keys the chart manages (Vault, Istio, OpenTelemetry, gateway) are dropped | `{}` |
 | `serviceAccount` | The pods' Kubernetes service account. `create: true` renders a ServiceAccount named `<fullName>` (or `name`), with `labels` and `annotations` in its metadata and `automountServiceAccountToken` (default `true`; `false` is honoured). Any `serviceAccount` block runs the application's Deployment, Rollout or StatefulSet as `name`, or as `<fullName>` when `name` is unset, so leave the block out unless you create the account or name one that exists. `jobs[]` and `cronjobs[]` always run as `default`. Create one when the pods present their own identity to an external service (see `global.projectedToken`) | None (the namespace's `default` account) |
 | `isFrontend` | Whether this is a frontend application | `false` |
-| `public` | `true` gives the application its public host on the ingress gateway. `false` keeps it reachable only inside the cluster: mesh route and `.internal` host (see Public or private) | `false` |
+| `public` | Set `true` if the application should be reachable from the internet. It gives the application its public host on the ingress gateway, or no host of its own when KrakenD publishes it. `false` keeps it reachable only inside the cluster: mesh route and `.internal` host (see Public or private) | `false` |
 | `staticHostname` | Replaces the default external host with `<staticHostname>.<domain>`; in feature environments it is added only for mc-environment stacks | None |
 | `lifecycle.preStopSleepSeconds` | Seconds the container sleeps in its preStop hook; `0` disables the hook | `5` |
 | `terminationGracePeriodSeconds` | Pod termination grace period | `10` |
@@ -709,7 +709,7 @@ applications:
 2. `networking.istio.externalEnabled`, when set.
 3. `public`, default `false`.
 
-Set `public: true` only on an application that clients outside the cluster call directly, in the shared values so that every environment agrees; never on a worker, a migration, a cron application or an API that only other services call. A private application keeps its mesh route and its `.internal` host and loses the public host, the ingress gateway and the `cloudflare-proxied` and `mycarrier.io/gateway` annotations (`virtualServiceAnnotations` extras stay). The render fails when a private application sets `useRootDomain`, `staticHostname`, `networking.istio.hosts` or `networking.istio.legacyHostAliases`, when it is a frontend in a multi-frontend release, when an application with `isFrontend: true` sets neither `public` nor `externalEnabled` (set `public: false` for a frontend that must stay inside the cluster), and when a KrakenD application sets `externalEnabled: true`. Point uptime checks of a KrakenD application at a route on the API gateway, for example a `/liveness` entry in `additionalEndpoints`.
+If your application should be reachable from the internet, set `public: true`, also when it is published through KrakenD: KrakenD takes precedence, so there the value adds no host. Set it in the shared values so that every environment agrees; never on a worker, a migration, a cron application or an API that only other services call. A private application keeps its mesh route and its `.internal` host and loses the public host, the ingress gateway and the `cloudflare-proxied` and `mycarrier.io/gateway` annotations (`virtualServiceAnnotations` extras stay). The render fails when a private application sets `useRootDomain`, `staticHostname`, `networking.istio.hosts` or `networking.istio.legacyHostAliases`, when it is a frontend in a multi-frontend release, when an application with `isFrontend: true` sets neither `public` nor `externalEnabled` (set `public: false` for a frontend that must stay inside the cluster), and when a KrakenD application sets `externalEnabled: true`. Point uptime checks of a KrakenD application at a route on the API gateway, for example a `/liveness` entry in `additionalEndpoints`.
 
 **KrakenD `additionalEndpoints`.** With `networking.krakend.enabled: true`, each `networking.krakend.additionalEndpoints[]` entry (endpoints missing from the OpenAPI document, such as liveness) renders with a `method`. `method` defaults to `GET` when the entry omits it. A `method` you set must be one of `GET`, `POST`, `PUT`, `PATCH` or `DELETE` (uppercase, the CRD enum); `values.schema.json` rejects anything else (lowercase, empty, null) at render, and the chart keeps a valid value as written.
 
@@ -1963,7 +1963,7 @@ Applications are private by default (DEVOPS-672), and an application published t
 - `networking.istio.externalEnabled` no longer defaults to `true`: unset, `public` decides; set, it overrides `public`.
 - With `networking.krakend.enabled: true` there is no public host, also with `public: true`. The KrakenD routes stay. `externalEnabled: true` next to it fails the render.
 - A configuration that rendered can now fail: a private application with `useRootDomain`, `staticHostname`, `networking.istio.hosts` or `networking.istio.legacyHostAliases`, a private frontend in a multi-frontend release, or an application with `isFrontend: true` that sets neither `public` nor `externalEnabled`.
-- What to change, before the stack moves to this version: set `public: true` on every application that clients outside the cluster call directly, also on one defined only in an environment's file. In Layout B set it in every environment's entry. Earlier chart versions ignore the key, so it can be merged ahead of the upgrade. For a KrakenD application, move the callers of its public host (uptime checks, HTTP client files, Swagger in a browser) to the KrakenD route instead.
+- What to change, before the stack moves to this version: set `public: true` on every application that should be reachable from the internet, KrakenD applications included, also on one defined only in an environment's file. In Layout B set it in every environment's entry. Earlier chart versions ignore the key, so it can be merged ahead of the upgrade. For a KrakenD application, move the callers of its public host (uptime checks, HTTP client files, Swagger in a browser) to the KrakenD route instead.
 
 ### mycarrier-helm, the release after 4.7.33
 
