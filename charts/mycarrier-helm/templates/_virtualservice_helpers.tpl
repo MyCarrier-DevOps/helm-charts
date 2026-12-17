@@ -117,15 +117,26 @@ Returns networking.istio.gateway, defaulting to istio-system/default when unset 
 {{- end -}}
 
 {{/*
+"true" when the application gets a public host on the ingress gateway, else "false".
+Context: the application values dict.
+networking.istio.externalEnabled (default true) decides, except for an application published through KrakenD: its only
+public address is the API gateway, which calls its .internal host. Reads the plain networking.krakend.enabled, not
+helm.krakend.enabled, so a feature environment (where no KrakenDAutoConfig renders) publishes no host either.
+*/}}
+{{- define "helm.istio.externalEnabled" -}}
+{{- and (dig "networking" "istio" "externalEnabled" true .) (not (dig "networking" "krakend" "enabled" false .)) -}}
+{{- end -}}
+
+{{/*
 Renders the gateways block for VirtualService-style specs.
 Context: the application values dict.
-Always emits mesh first, then the resolved ingress gateway unless networking.istio.externalEnabled is false: such an
-application is reachable only inside the mesh (a migrator Rollout, for example).
+Always emits mesh first, then the resolved ingress gateway unless the application has no public host
+(helm.istio.externalEnabled): such an application is reachable only inside the mesh (a migrator Rollout, for example).
 */}}
 {{- define "helm.virtualservice.gateways" -}}
 gateways:
 - mesh
-{{- if dig "networking" "istio" "externalEnabled" true . }}
+{{- if eq (include "helm.istio.externalEnabled" .) "true" }}
 - {{ include "helm.istio.gateway" . }}
 {{- end }}
 {{- end -}}

@@ -606,6 +606,10 @@ applications: {}
 #     #   - service.istioDisabled is not true (rendering fails otherwise)
 #     # See `helm.krakend.enabled` for the exact gating logic.
 #     #
+#     # An application published through KrakenD has no public host of its own:
+#     # it renders as with networking.istio.externalEnabled: false, and an
+#     # explicit externalEnabled: true fails the render.
+#     #
 #     # Development workflow: feature environments are intentionally excluded
 #     # from KrakenDAutoConfig rendering. New public API endpoints must be
 #     # developed and released directly to dev rather than validated via a

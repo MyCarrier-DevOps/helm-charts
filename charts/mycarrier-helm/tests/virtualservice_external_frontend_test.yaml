@@ -52,3 +52,28 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: 'application "shell": networking.istio.externalEnabled is false'
+
+  - it: fails the render when a frontend is published through KrakenD
+    set:
+      global:
+        appStack: test-stack
+        language: nodejs
+      environment:
+        name: prod
+      applications:
+        shell:
+          isFrontend: true
+          isPrimary: true
+          image: {registry: registry.example.com, repository: shell, tag: "1.0.0"}
+          ports: {http: 8080}
+        admin:
+          isFrontend: true
+          routePrefix: /admin
+          image: {registry: registry.example.com, repository: admin, tag: "1.0.0"}
+          ports: {http: 8080}
+          networking:
+            krakend:
+              enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: 'application "admin": networking.krakend.enabled is true, but a multi-frontend release routes every frontend'

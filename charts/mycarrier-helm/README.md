@@ -1526,6 +1526,18 @@ The rendered CR **only ever references internal addresses**:
   the `to:` host **must** end in `.internal` or `.svc.cluster.local`, and
   rendering **fails** if any `to:` value contains the external domain.
 
+### No public host of its own
+
+An application is published either through KrakenD or on its own public host,
+never both. With `networking.krakend.enabled: true`, in every environment:
+
+- its VirtualService (in dev, its OffloadBase) binds only `mesh` and keeps only
+  the in-mesh hosts, as with `networking.istio.externalEnabled: false`;
+- rendering **fails** if `networking.istio.externalEnabled: true`,
+  `useRootDomain`, `staticHostname`, `networking.istio.hosts` or
+  `networking.istio.legacyHostAliases` is set, or if the application is a
+  frontend in a multi-frontend release.
+
 ### Required prerequisites
 
 KAC rendering requires **all** of the following — the chart fails the render

@@ -490,6 +490,7 @@ Microservices follow predictable URL patterns based on environment:
 - Non-prod URLs contain the environment name segment (`dev` for feature environments)
 - Prod URLs use `api` instead of an environment name
 - `staticHostname: <name>` replaces the default host with `<name>.<domain>`
+- An application with `networking.krakend.enabled: true` or `networking.istio.externalEnabled: false` has no external URL of its own
 
 ### In-Cluster (Kubernetes Internal) URLs
 For inter-service communication within the same cluster:
@@ -695,11 +696,13 @@ applications:
 | `networking.istio.virtualServiceAnnotations` | `{}` | Extra annotations (string values) on every VirtualService the chart renders for the application: the main one, `-offload`, the multi-frontend one and its `-offload` (primary application only), and the operator-managed one in dev (OffloadBase). Not the `-preview` VirtualService of `canaryDarkPreview`. A non-primary frontend application's own VirtualService also gets its extras. They win over `cloudflareProxied` on a key conflict and are emitted even when `externalEnabled` is `false`. Keys with the prefix `argocd.argoproj.io/` are reserved and fail the render. A chart version without the key ignores it silently, so bump the pipeline's chart pin first. Example: `mycarrier.tech/external-dns-exclude: 'true'` |
 | `networking.istio.internalEnabled` | `true` | The mesh-internal host described below |
 | `networking.istio.enforceAllowlistOnEnvironmentHeader` | `true` | When an allowlist applies, requests with the `environment` header also reach only the allowed paths; `false` (opt-out) lets them reach every path |
-| `networking.istio.externalEnabled` | `true` | `false` binds the application's VirtualServices only to `mesh`, drops its public hosts and its `cloudflare-proxied` and `mycarrier.io/gateway` annotations (`virtualServiceAnnotations` extras stay), so only in-cluster callers reach it. `useRootDomain`, `staticHostname`, `networking.istio.hosts` and `networking.istio.legacyHostAliases` then fail the render, and so does a frontend application in a multi-frontend release (the shared VirtualService routes every frontend through the ingress gateway) |
+| `networking.istio.externalEnabled` | `true` (always `false` with `networking.krakend.enabled: true`) | `false` binds the application's VirtualServices only to `mesh`, drops its public hosts and its `cloudflare-proxied` and `mycarrier.io/gateway` annotations (`virtualServiceAnnotations` extras stay), so only in-cluster callers reach it. `useRootDomain`, `staticHostname`, `networking.istio.hosts` and `networking.istio.legacyHostAliases` then fail the render, and so does a frontend application in a multi-frontend release (the shared VirtualService routes every frontend through the ingress gateway) |
 
 **Endpoint allowlist.** When an application has an allowlist, the gateway answers every other path with a 403. A csharp application has one by default, built from: `/liveness` and `/health` (exact), `/api` (prefix, only when the application's full name contains `api`), and `/swagger` (prefix) in dev and feature environments only. `allowedEndpoints` entries are added after the defaults. A non-csharp application without `allowedEndpoints` has no allowlist. The allowlist is enforced in every environment except plain `dev`, including feature environments (since mycarrier-helm 4.1.0). It also covers requests that carry the `environment` header (the frontend and the API gateway send it on every call): the header route has one match per allowed endpoint. `networking.istio.enforceAllowlistOnEnvironmentHeader: false` (opt-out) lets requests with the header reach every path again, for one application.
 
 **`allowAllEndpoints`** is an escape hatch for dev and feature environments; prefer adding the path to `allowedEndpoints`. Setting it to `true` in any other environment fails the render (an explicit `false` is accepted everywhere), so keep it in the dev values file and out of shared ones. In Layout B, `values.dev.yaml` also serves feature environments that have no file of their own.
+
+**KrakenD and public hosts.** An application is published either through KrakenD or on its own public host, never both. With `networking.krakend.enabled: true` the application has no public host, in every environment: it renders as with `networking.istio.externalEnabled: false`, and KrakenD calls its `.internal` host. Leave `externalEnabled` out: an explicit `true` fails the render, and so do `useRootDomain`, `staticHostname`, `networking.istio.hosts`, `networking.istio.legacyHostAliases` and a frontend application in a multi-frontend release. Point uptime checks at a route on the API gateway, for example a `/liveness` entry in `additionalEndpoints`.
 
 **KrakenD `additionalEndpoints`.** With `networking.krakend.enabled: true`, each `networking.krakend.additionalEndpoints[]` entry (endpoints missing from the OpenAPI document, such as liveness) renders with a `method`. `method` defaults to `GET` when the entry omits it. A `method` you set must be one of `GET`, `POST`, `PUT`, `PATCH` or `DELETE` (uppercase, the CRD enum); `values.schema.json` rejects anything else (lowercase, empty, null) at render, and the chart keeps a valid value as written.
 
@@ -1942,6 +1945,14 @@ When reviewing or creating helm value changes:
 ## Breaking changes
 
 Newest first. Each entry names the chart version, what broke, and what a stack's values must change.
+
+### mycarrier-helm, the release after 4.8.10
+
+An application published through KrakenD (`networking.krakend.enabled: true`) no longer gets a public host of its own (DEVOPS-671). Every other application renders as before.
+
+- In every environment its VirtualService (in dev, its OffloadBase) loses the public host (`<appStack>-<app>.api.mycarriertms.com` in prod, `.dev.mycarrier.dev` and `.preprod.mycarrier.dev` elsewhere), the ingress gateway and the `cloudflare-proxied` annotation, and its workload loses `mycarrier.io/gateway`. The mesh route, the `<name>.<environment>.internal` host and the KrakenD routes stay.
+- A configuration that rendered can now fail: such an application with `networking.istio.externalEnabled: true`, `useRootDomain`, `staticHostname`, `networking.istio.hosts` or `networking.istio.legacyHostAliases`, or with `isFrontend: true` in a multi-frontend release.
+- What to change: remove those values. Before the deploy, move every caller of the public host (uptime checks, availability tests, HTTP client files, Swagger in a browser) to the KrakenD route on the API gateway, or inside the cluster to the `.internal` host.
 
 ### mycarrier-helm, the release after 4.7.33
 

@@ -37,7 +37,7 @@ spec:
   {{- if $internalEnabled }}
   - {{ $baseFullName }}.{{ $metaenv }}.internal
   {{- end }}
-  {{- if not (dig "networking" "istio" "externalEnabled" true $appValues) }}
+  {{- if ne (include "helm.istio.externalEnabled" $appValues) "true" }}
   {{- else if (dig "useRootDomain" false $appValues) }}
   - {{ $domain }}
   {{- else if $appValues.staticHostname }}
