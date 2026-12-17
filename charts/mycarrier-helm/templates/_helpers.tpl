@@ -28,6 +28,9 @@
 {{- if and (dig "networking" "krakend" "enabled" false .application) (dig "networking" "istio" "externalEnabled" false .application) -}}
 {{- fail (printf "application %q: networking.krakend.enabled publishes it through the API gateway, so it has no public host of its own; remove networking.istio.externalEnabled: true" .appName) -}}
 {{- end -}}
+{{- if and (dig "isFrontend" false .application) (not (hasKey .application "public")) (not (hasKey (dig "networking" "istio" dict .application) "externalEnabled")) (not (dig "networking" "krakend" "enabled" false .application)) -}}
+{{- fail (printf "application %q: isFrontend is true but public is not set; set public: true to give it its public host, or public: false to keep it inside the cluster" .appName) -}}
+{{- end -}}
 {{- if and (ne (include "helm.istio.externalEnabled" .application) "true") (or (dig "useRootDomain" false .application) (dig "staticHostname" "" .application) (dig "networking" "istio" "hosts" list .application) (dig "networking" "istio" "legacyHostAliases" list .application)) -}}
 {{- fail (printf "application %q: %s, so it has no public host; remove useRootDomain, staticHostname, networking.istio.hosts and networking.istio.legacyHostAliases, or publish it with public: true (networking.istio.externalEnabled: false and networking.krakend.enabled: true override it)" .appName (include "helm.istio.privateReason" .application)) -}}
 {{- end -}}

@@ -516,9 +516,11 @@ tests:
       global.strategy.canary.leader: web
       applications:
         web:
+          public: true
           isFrontend: true
           isPrimary: true
         admin:
+          public: true
           isFrontend: true
           routePrefix: /admin
           deploymentType: rollout
@@ -548,8 +550,10 @@ tests:
     set:
       applications:
         web:
+          public: true
           isFrontend: false
         shell:
+          public: true
           isFrontend: true
           isPrimary: true
           routePrefix: /
@@ -561,6 +565,7 @@ tests:
           ports:
             http: 4200
         admin:
+          public: true
           isFrontend: true
           routePrefix: /admin
           deploymentType: deployment

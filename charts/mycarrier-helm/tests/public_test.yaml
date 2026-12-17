@@ -104,3 +104,44 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: 'application "worker": public is not true, so it has no public host; remove useRootDomain, staticHostname'
+
+  # A browser can reach a frontend only on its public host, so a forgotten public fails instead of taking the UI offline.
+  - it: refuses a frontend that does not say whether it is public
+    template: virtualService.yaml
+    set:
+      environment.name: prod
+      applications.worker.isFrontend: true
+    asserts:
+      - failedTemplate:
+          errorPattern: 'application "worker": isFrontend is true but public is not set'
+
+  - it: refuses the same frontend in dev
+    template: offloadBase.yaml
+    set:
+      environment.name: dev
+      applications.worker.isFrontend: true
+    asserts:
+      - failedTemplate:
+          errorPattern: 'application "worker": isFrontend is true but public is not set'
+
+  - it: keeps a frontend private with an explicit public false
+    template: virtualService.yaml
+    set:
+      environment.name: prod
+      applications.worker.isFrontend: true
+      applications.worker.public: false
+    asserts:
+      - equal:
+          path: spec.gateways
+          value: [mesh]
+
+  - it: keeps a frontend private with an explicit externalEnabled false
+    template: virtualService.yaml
+    set:
+      environment.name: prod
+      applications.worker.isFrontend: true
+      applications.worker.networking.istio.externalEnabled: false
+    asserts:
+      - equal:
+          path: spec.gateways
+          value: [mesh]

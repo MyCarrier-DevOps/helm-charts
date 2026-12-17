@@ -513,7 +513,7 @@ The chart supports multiple applications within a single release:
 ```yaml
 applications:
   example-api:
-    public: false                          # Public host on the ingress gateway (default false: reachable only inside the cluster)
+    public: true                           # Public host on the ingress gateway (default false: reachable only inside the cluster)
     isFrontend: false                      # Whether this is a frontend application
     forceOffload: false                    # Whether to force offloading
     staticHostname: "api.example.com"      # Optional static hostname (in feature envs, requires isEnvironmentDeploy: true)
@@ -1021,6 +1021,7 @@ applications:
 applications:
   example-api:
     # ...other configurations...
+    public: true # an application with its own hosts must be public
     networking:
       ingress:
         type: "istio"

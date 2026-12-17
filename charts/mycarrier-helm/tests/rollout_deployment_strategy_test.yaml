@@ -477,6 +477,7 @@ tests:
       environment: *preprod
       applications:
         shell:
+          public: true
           isFrontend: true
           isPrimary: true
           routePrefix: /
@@ -490,6 +491,7 @@ tests:
           ports:
             http: 4200
         admin:
+          public: true
           isFrontend: true
           routePrefix: /admin
           deploymentType: deployment
