@@ -58,8 +58,12 @@ spec:
        offloadVirtualServiceAnnotations win on a key conflict. */ -}}
   {{- $vsAnnotations := include "helm.annotations.virtualservice" $appContext | fromYaml }}
   {{- $vsAnnotations = merge (dict) (dig "networking" "istio" "offloadVirtualServiceAnnotations" dict $appValues) $vsAnnotations }}
+  {{- /* Never write an empty map (a private or KrakenD application with no extras): a server-side apply of {} over a
+       map the applier owns becomes null, which the CRD rejects. */ -}}
+  {{- with $vsAnnotations }}
   virtualServiceAnnotations:
-    {{- toYaml $vsAnnotations | nindent 4 }}
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   {{- if dig "networking" "istio" "offloadVirtualServiceLabels" nil $appValues }}
   virtualServiceLabels:
     {{- toYaml $appValues.networking.istio.offloadVirtualServiceLabels | nindent 4 }}

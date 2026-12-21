@@ -48,7 +48,7 @@ tests:
             - test-stack-public-api
             - test-stack-public-api.dev.internal
       - notExists:
-          path: spec.virtualServiceAnnotations["external-dns.alpha.kubernetes.io/cloudflare-proxied"]
+          path: spec.virtualServiceAnnotations
 
   - it: leaves the ingress gateway annotation off the workload
     template: deployment.yaml
