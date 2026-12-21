@@ -455,3 +455,40 @@ tests:
       - equal:
           path: spec.virtualServiceAnnotations["external-dns.alpha.kubernetes.io/cloudflare-proxied"]
           value: "false"
+
+  # The API server's server-side apply turns an empty map into null when it replaces a map the applier owned, and the
+  # CRD rejects null: an application with no annotations must render no field at all.
+  - it: should omit virtualServiceAnnotations from the OffloadBase of a private application
+    template: offloadBase.yaml
+    set:
+      environment.name: "dev"
+      global.appStack: "devopstest"
+      global.language: "go"
+      applications.routetester.deploymentType: deployment
+      applications.routetester.image.registry: "myregistry.example.com"
+      applications.routetester.image.repository: "mycarrier/routetester"
+      applications.routetester.image.tag: "1.0.0"
+      applications.routetester.ports.http: 8080
+    asserts:
+      - isKind:
+          of: OffloadBase
+      - notExists:
+          path: spec.virtualServiceAnnotations
+
+  - it: should keep virtualServiceAnnotations extras on the OffloadBase of a private application
+    template: offloadBase.yaml
+    set:
+      environment.name: "dev"
+      global.appStack: "devopstest"
+      global.language: "go"
+      applications.routetester.deploymentType: deployment
+      applications.routetester.image.registry: "myregistry.example.com"
+      applications.routetester.image.repository: "mycarrier/routetester"
+      applications.routetester.image.tag: "1.0.0"
+      applications.routetester.ports.http: 8080
+      applications.routetester.networking.istio.offloadVirtualServiceAnnotations.foo: "bar"
+    asserts:
+      - equal:
+          path: spec.virtualServiceAnnotations
+          value:
+            foo: "bar"
