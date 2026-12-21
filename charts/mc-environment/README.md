@@ -12,7 +12,8 @@
      (`environments[].global` cannot set `deploymentStrategy`; the render fails if it does, because the repository's `deployment-strategy` property sets it for every environment)
    - optional `environments[].environment` settings, with `name` set from the entry
      (it cannot set `class` or `role`; the render fails if it does, because the pipeline sets them on every render)
-   - optional extra values supplied alongside the environment (for example `applications`, `jobs`, `infrastructure`).
+   - optional extra values supplied alongside the environment (for example `applications`, `jobs`, `infrastructure`)
+   - root `applications.<app>.public`, for the apps the environment has that set no `public` (no app is added).
 4. The merged values are serialized into the Argo CD `Application.spec.source.helm.values` field by the ApplicationSet template, so Argo CD deploys `mycarrier-helm` with those settings.
 
 Go templating is supported where the chart still calls `tpl` (such as `environments[].helm.releaseNameTemplate`, helm value files, and parameters). Templates render with access to `.Values`, `.Release`, and `.Environment` so you can derive names from the current environment when needed before the ApplicationSet is emitted.
@@ -23,6 +24,7 @@ Go templating is supported where the chart still calls `tpl` (such as `environme
 |-----------|-------------|---------|
 | `global` | Base values passed to every `mycarrier-helm` deployment | See [values.yaml](./values.yaml) |
 | `environments` | Array of environment definitions that each produce an Argo CD Application | `[]` |
+| `applications` | Only `<app>.public` is allowed: the default for that application in every environment that has it and sets no `public`. Every environment application must still be valid on its own | unset |
 
 ## Example
 

@@ -3,6 +3,15 @@
   Each ApplicationSet contains a single list generator element for its environment.
 */ -}}
 {{- range $env := .Values.environments }}
+{{- /* Root applications.<app>.public is the default for that app where this environment has it and sets no public. */}}
+{{- range $name, $defaults := $.Values.applications }}
+{{- if hasKey ($env.applications | default dict) $name }}
+{{- $app := get $env.applications $name }}
+{{- if and (hasKey $defaults "public") (not (hasKey $app "public")) }}
+{{- $_ := set $app "public" $defaults.public }}
+{{- end }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
