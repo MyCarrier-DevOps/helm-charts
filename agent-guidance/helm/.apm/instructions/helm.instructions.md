@@ -114,7 +114,7 @@ Used when the repository manages **multiple environments from a single chart rel
 
 | File | Purpose | What belongs here |
 |------|---------|-------------------|
-| `/helm/values.yaml` | **Base values** — `global` (appStack, language, dependencies) and shared alert settings | `global.*`, `alerts.*` (except `enabled`) |
+| `/helm/values.yaml` | **Base values** — `global` (appStack, language, dependencies), shared alert settings and each application's `public` default | `global.*`, `alerts.*` (except `enabled`), `applications.<app>.public` |
 | `/helm/deployment/values.yaml` | **Default environment list** — rendered only for an environment that has no `values.{env}.yaml` of its own and none for its class | `environments: [{ name, global, environment, applications, secrets, ... }]` |
 | `/helm/deployment/values.{env}.yaml` | **The environment's entry** — its complete env-specific config | `environments: [{ name, global, environment, applications, secrets, ... }]`; in prod, a top-level `alerts.enabled` |
 
@@ -127,12 +127,24 @@ By convention there are no `helm/values.{env}.yaml` files at root level — all 
 For each `environments[]` entry, mc-environment builds the values of the generated Application:
 1. Root-level `global` from `helm/values.yaml`, with `environments[].global` merged over it. `environments[].global` cannot set `deploymentStrategy`: the render fails, because the repository's `deployment-strategy` property sets it for every environment
 2. `environments[].environment`, with `name` set to the entry's `name`. It cannot set `class` or `role`: the render fails, because the pipeline sets them
-3. `environments[].applications`, `jobs`, `cronjobs`, `secrets`, `infrastructure`, `dependencyDeployments`, `extraObjects` and the platform flags (see [mc-environment Specific Properties](#mc-environment-specific-properties)), unchanged
+3. `environments[].applications`, `jobs`, `cronjobs`, `secrets`, `infrastructure`, `dependencyDeployments`, `extraObjects` and the platform flags (see [mc-environment Specific Properties](#mc-environment-specific-properties)), unchanged, except that a root `applications.<app>.public` default is copied into the entry's `<app>` when it sets no `public` (step 5)
 4. The root-level `alerts`, unchanged and the same for every entry
+5. Root-level `applications.<app>.public`, for the application of that name in each entry that has it and sets no `public` (see [Root public default](#root-public-default))
 
 Because the `environments` list is replaced whole, a test definition's `env` (and the whole `testtrigger`) comes from the last values file whose `environments[]` contains the entry: nothing merges across files, and a later file whose entry has no `testtrigger` means no `env` and no tests. See [Test pod environment variables](#test-pod-environment-variables-env).
 
 The result is serialized into the ArgoCD `Application.spec.source.helm.values`, and Argo CD renders `mycarrier-helm` with it.
+
+### Root public default
+
+A root `applications.<app>.public` (mc-environment 0.3.7 or later) sets `public` once for every environment's `<app>`. Put it in `helm/values.yaml`. `public` is the only key allowed there: the schema rejects any other key under `applications.<app>`, and a `public` that is not `true` or `false`.
+
+- It applies to `environments[].applications.<app>` of every entry that has `<app>` and sets no `public`.
+- The entry's `public` wins, also `false`. An entry's `networking.istio.externalEnabled` or `networking.krakend.enabled` still takes precedence over `public` (see Public or private under Networking / Istio).
+- It never adds an application to an entry. An entry without `<app>` does not get it, and a name that no entry has is ignored without an error, so check the spelling.
+- Every entry's application must still be valid on its own: the root block supplies no `image` or any other value.
+
+mc-environment 0.3.6 and earlier rejects the block: `Additional property applications is not allowed`.
 
 ### Environments and their classes
 
@@ -165,6 +177,9 @@ global:
     redis: true
   env:
     LOG_LEVEL: info
+applications:
+  api:
+    public: true                     # default for `api` wherever an entry has it; no other key is allowed here
 
 # helm/deployment/values.yaml (rendered for dev, which has no values.dev.yaml here)
 environments:
@@ -220,13 +235,13 @@ Each `environments[]` entry supports these fields:
 | `name` | Environment name (required). Becomes `environment.name`, the namespace the Application deploys to, and the Application name `<appStack>-<name>` | — |
 | `global` | Merged over the root-level `global` | `{}` |
 | `environment` | mycarrier-helm `environment` block (`name` is always the entry's `name`) | `{}` |
-| `applications`, `jobs`, `cronjobs`, `secrets`, `infrastructure`, `dependencyDeployments`, `extraObjects` | Passed to mycarrier-helm unchanged | — |
+| `applications`, `jobs`, `cronjobs`, `secrets`, `infrastructure`, `dependencyDeployments`, `extraObjects` | Passed to mycarrier-helm unchanged; a root `applications.<app>.public` default is first copied into an `applications.<app>` that lacks `public` (see [Root public default](#root-public-default)) | — |
 | `enableVaultCA`, `manualOtelConfig`, `deployment` | Passed to mycarrier-helm | `false`, `false`, `deployment` |
 | `disableOtelAutoinstrumentation` | Passed to mycarrier-helm; **defaults to `false` here** (auto-instrumentation on), the opposite of direct mycarrier-helm | `false` |
 
 Do not set `tolerations` on an entry: the schema accepts it, but mc-environment writes a non-empty list into the ApplicationSet in a form that is not valid YAML, and the render fails (`did not find expected ',' or ']'`).
 
-At the root, mc-environment reads only `environments`, `global`, `alerts` (passed to every entry; see [Alerts](#alerts)) and `mycarrierChartVersion` (set by the pipeline); the platform flags above take effect only inside an entry. The schema rejects unknown keys at the root and in an entry. It also accepts `releaseName`, `applicationName`, `destinationNamespace`, `helm`, `annotations`, `labels`, `syncPolicy`, `isEnvironmentDeploy`, `networking`, `serviceAccount` and `serviceMonitor` on an entry, but mc-environment does not use them: leave them out, and put `networking`, `serviceAccount` and `serviceMonitor` under `applications.<app>`. The Argo CD sync policy is fixed by the chart. `disableSecurity` cannot be set through mc-environment.
+At the root, mc-environment reads only `environments`, `global`, `alerts` (passed to every entry; see [Alerts](#alerts)), `applications` (only each application's `public`; see [Root public default](#root-public-default)) and `mycarrierChartVersion` (set by the pipeline); the platform flags above take effect only inside an entry. The schema rejects unknown keys at the root and in an entry. It also accepts `releaseName`, `applicationName`, `destinationNamespace`, `helm`, `annotations`, `labels`, `syncPolicy`, `isEnvironmentDeploy`, `networking`, `serviceAccount` and `serviceMonitor` on an entry, but mc-environment does not use them: leave them out, and put `networking`, `serviceAccount` and `serviceMonitor` under `applications.<app>`. The Argo CD sync policy is fixed by the chart. `disableSecurity` cannot be set through mc-environment.
 
 ### mc-environment: Feature Environments
 
@@ -1963,7 +1978,7 @@ Applications are private by default (DEVOPS-672), and an application published t
 - `networking.istio.externalEnabled` no longer defaults to `true`: unset, `public` decides; set, it overrides `public`.
 - With `networking.krakend.enabled: true` there is no public host, also with `public: true`. The KrakenD routes stay. `externalEnabled: true` next to it fails the render.
 - A configuration that rendered can now fail: a private application with `useRootDomain`, `staticHostname`, `networking.istio.hosts` or `networking.istio.legacyHostAliases`, a private frontend in a multi-frontend release, or an application with `isFrontend: true` that sets neither `public` nor `externalEnabled`.
-- What to change, before the stack moves to this version: set `public: true` on every application that should be reachable from the internet, KrakenD applications included, also on one defined only in an environment's file. In Layout B set it in every environment's entry. Earlier chart versions ignore the key, so it can be merged ahead of the upgrade. For a KrakenD application, move the callers of its public host (uptime checks, HTTP client files, Swagger in a browser) to the KrakenD route instead.
+- What to change, before the stack moves to this version: set `public: true` on every application that should be reachable from the internet, KrakenD applications included, also on one defined only in an environment's file. In Layout B set it in every environment's entry, or, only from mc-environment 0.3.7, once in a root `applications.<app>.public` block (see [Root public default](#root-public-default)); do not merge a root block before the pipeline runs mc-environment 0.3.7, because earlier versions reject it. Earlier mycarrier-helm versions ignore the per-entry key, so it can be merged ahead of the upgrade. For a KrakenD application, move the callers of its public host (uptime checks, HTTP client files, Swagger in a browser) to the KrakenD route instead.
 
 ### mycarrier-helm, the release after 4.7.33
 

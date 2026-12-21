@@ -405,6 +405,15 @@
       "description": "Alert values forwarded to every environment's mycarrier-helm Application as Values.alerts (see mycarrier-helm ALERTS.md). mycarrier-helm validates them.",
       "default": {}
     },
+    "applications": {
+      "type": ["object", "null"],
+      "description": "Only public is allowed per application: the default for the application of that name in every environment that has it and sets no public of its own. It never adds an application to an environment, and every environment application must still be valid on its own.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "public": { "type": "boolean" } }
+      }
+    },
     "mycarrierChartVersion": {
       "oneOf": [
         { "type": "string", "description": "Version of the mycarrier-helm chart to deploy. Leave null to use the chart's own default, defined once in appset.yaml" },

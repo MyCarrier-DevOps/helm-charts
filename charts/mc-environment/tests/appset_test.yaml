@@ -501,3 +501,224 @@ tests:
     asserts:
       - notExists:
           path: spec.generators[0].list.elements[0].Values.dependencyDeployments
+
+  # Root applications.<app>.public is the default for the environments that already deploy that app.
+  - it: sets root public on the app of each environment that has it
+    set:
+      global.appStack: carriers
+      applications:
+        frontend:
+          public: true
+      environments:
+        - name: dev
+          applications:
+            frontend:
+              image:
+                registry: mycarrieracr.azurecr.io
+                repository: appstack/carriers/app
+                tag: "1.0.0"
+            worker:
+              image:
+                registry: mycarrieracr.azurecr.io
+                repository: appstack/carriers/app
+                tag: "1.0.0"
+        - name: prod
+          applications:
+            frontend:
+              image:
+                registry: mycarrieracr.azurecr.io
+                repository: appstack/carriers/app
+                tag: "1.0.0"
+    asserts:
+      - equal:
+          path: spec.generators[0].list.elements[0].Values.applications.frontend.public
+          value: true
+      - notExists:
+          path: spec.generators[0].list.elements[0].Values.applications.worker.public
+        documentIndex: 0
+  - it: does not add a root application to an environment that lacks it
+    set:
+      global.appStack: carriers
+      applications:
+        frontend:
+          public: true
+        api:
+          public: true
+      environments:
+        - name: dev
+          applications:
+            frontend:
+              image:
+                registry: mycarrieracr.azurecr.io
+                repository: appstack/carriers/app
+                tag: "1.0.0"
+        - name: prod
+    asserts:
+      - notExists:
+          path: spec.generators[0].list.elements[0].Values.applications.api
+        documentIndex: 0
+      - notExists:
+          path: spec.generators[0].list.elements[0].Values.applications
+        documentIndex: 1
+  - it: lets an environment's public win over root, including false
+    set:
+      global.appStack: carriers
+      applications:
+        frontend:
+          public: true
+        api:
+          public: false
+      environments:
+        - name: dev
+          applications:
+            frontend:
+              image:
+                registry: mycarrieracr.azurecr.io
+                repository: appstack/carriers/app
+                tag: "1.0.0"
+              public: false
+            api:
+              image:
+                registry: mycarrieracr.azurecr.io
+                repository: appstack/carriers/app
+                tag: "1.0.0"
+              public: true
+        - name: prod
+          applications:
+            frontend:
+              image:
+                registry: mycarrieracr.azurecr.io
+                repository: appstack/carriers/app
+                tag: "1.0.0"
+            api:
+              image:
+                registry: mycarrieracr.azurecr.io
+                repository: appstack/carriers/app
+                tag: "1.0.0"
+    asserts:
+      - equal:
+          path: spec.generators[0].list.elements[0].Values.applications.frontend.public
+          value: false
+        documentIndex: 0
+      - equal:
+          path: spec.generators[0].list.elements[0].Values.applications.api.public
+          value: true
+        documentIndex: 0
+      # One environment's values do not leak into the next.
+      - equal:
+          path: spec.generators[0].list.elements[0].Values.applications.frontend.public
+          value: true
+        documentIndex: 1
+      - equal:
+          path: spec.generators[0].list.elements[0].Values.applications.api.public
+          value: false
+        documentIndex: 1
+  # mycarrier-helm gives networking.istio.externalEnabled precedence over public.
+  - it: keeps an environment's externalEnabled next to the root public default
+    set:
+      global.appStack: carriers
+      applications:
+        frontend:
+          public: true
+        api:
+          public: false
+      environments:
+        - name: dev
+          applications:
+            frontend:
+              image:
+                registry: mycarrieracr.azurecr.io
+                repository: appstack/carriers/app
+                tag: "1.0.0"
+              networking:
+                istio:
+                  externalEnabled: false
+            api:
+              image:
+                registry: mycarrieracr.azurecr.io
+                repository: appstack/carriers/app
+                tag: "1.0.0"
+              networking:
+                istio:
+                  externalEnabled: true
+    asserts:
+      - equal:
+          path: spec.generators[0].list.elements[0].Values.applications.frontend.networking.istio.externalEnabled
+          value: false
+      - equal:
+          path: spec.generators[0].list.elements[0].Values.applications.api.networking.istio.externalEnabled
+          value: true
+  - it: accepts an empty root applications block
+    set:
+      global.appStack: carriers
+      applications:
+      environments:
+        - name: dev
+          applications:
+            frontend:
+              image:
+                registry: mycarrieracr.azurecr.io
+                repository: appstack/carriers/app
+                tag: "1.0.0"
+    asserts:
+      - notExists:
+          path: spec.generators[0].list.elements[0].Values.applications.frontend.public
+  - it: refuses networking on a root application
+    set:
+      global.appStack: carriers
+      applications:
+        frontend:
+          networking:
+            istio:
+              externalEnabled: true
+      environments:
+        - name: dev
+    asserts:
+      - failedTemplate:
+          errorPattern: "additional properties 'networking' not allowed"
+  - it: refuses any other key on a root application
+    set:
+      global.appStack: carriers
+      applications:
+        frontend:
+          public: true
+          replicas: 3
+      environments:
+        - name: dev
+    asserts:
+      - failedTemplate:
+          errorPattern: "additional properties 'replicas' not allowed"
+  - it: refuses a root public that is not a boolean
+    set:
+      global.appStack: carriers
+      applications:
+        frontend:
+          public: "true"
+      environments:
+        - name: dev
+    asserts:
+      - failedTemplate:
+          errorPattern: "applications/frontend/public"
+  - it: refuses a root application that is not a map
+    set:
+      global.appStack: carriers
+      applications:
+        frontend: true
+      environments:
+        - name: dev
+    asserts:
+      - failedTemplate:
+          errorPattern: "applications/frontend"
+  - it: still requires every environment app to be valid on its own
+    set:
+      global.appStack: carriers
+      applications:
+        frontend:
+          public: true
+      environments:
+        - name: dev
+          applications:
+            frontend: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "applications/frontend"
