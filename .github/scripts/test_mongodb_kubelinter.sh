@@ -13,7 +13,8 @@
 #   2. the checks stay on: a workload that reads another Secret still fails the env checks, with MongoDB on or off, and
 #      a RoleBinding to another Role that reads Secrets still fails access-to-secrets.
 #
-# Usage: test_mongodb_kubelinter.sh   (KUBE_LINTER=<path> to choose the binary)
+# Usage: KUBE_SCHEMAS=<dir> test_mongodb_kubelinter.sh   (chart_renderer_kubelinter.sh says what <dir> is;
+#        KUBE_LINTER=<path> and KUBECONFORM=<path> choose the binaries)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

@@ -8,7 +8,8 @@
 # the cronjobs[] entries. This checks that stacks with a scheduled definition lint clean, beside a plain definition
 # (the PostSync hook) and on their own, in dev and in prod.
 #
-# Usage: test_scheduled_trigger_kubelinter.sh   (KUBE_LINTER=<path> to choose the binary)
+# Usage: KUBE_SCHEMAS=<dir> test_scheduled_trigger_kubelinter.sh   (chart_renderer_kubelinter.sh says what <dir> is;
+#        KUBE_LINTER=<path> and KUBECONFORM=<path> choose the binaries)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
