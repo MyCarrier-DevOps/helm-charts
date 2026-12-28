@@ -663,6 +663,16 @@ entries:
   mc-environment:
   - apiVersion: v2
     appVersion: 1.0.0
+    created: "2026-12-28T11:02:21.291194075Z"
+    description: Aggregate multiple mycarrier-helm environments into Argo CD Applications.
+    digest: 5060fdbd230e8301da681cdd3011306c110f608d1c5fb0ecdabf9c64d5770f7b
+    name: mc-environment
+    type: application
+    urls:
+    - https://github.com/MyCarrier-DevOps/helm-charts/releases/download/mc-environment-0.3.8/mc-environment-0.3.8.tgz
+    version: 0.3.8
+  - apiVersion: v2
+    appVersion: 1.0.0
     created: "2026-12-21T09:52:17.420816706Z"
     description: Aggregate multiple mycarrier-helm environments into Argo CD Applications.
     digest: 72c6b0ee15747a4dbe0c48f310440fc7c01af18ea152fd464e50b182e62f23e0
@@ -5602,4 +5612,4 @@ entries:
     urls:
     - https://github.com/MyCarrier-DevOps/helm-charts/releases/download/webhookharbor-0.8.1/webhookharbor-0.8.1.tgz
     version: 0.8.1
-generated: "2026-12-21T10:08:06.878029772Z"
+generated: "2026-12-28T11:02:21.292256709Z"
