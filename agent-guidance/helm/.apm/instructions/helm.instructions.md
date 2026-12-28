@@ -165,6 +165,8 @@ The class is the pipeline's. mycarrier-helm itself treats only `feature*` as dev
 
 The pipeline renders mc-environment at its configured version and sets `mycarrierChartVersion` — the mycarrier-helm version every generated Application deploys — on every render, overriding any value in the stack's files. Leave `mycarrierChartVersion` out of `helm/values.yaml`: a pin there has no effect in the pipeline (only a local render without the pipeline reads it).
 
+mc-environment checks the values it passes to mycarrier-helm against the copy of the mycarrier-helm schema in its own chart release, not against the schema of `mycarrierChartVersion`.
+
 ### Example (Layout B)
 
 ```yaml

@@ -249,6 +249,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install --quiet pyyaml
+      # helm downloads a remote $ref on every render, so mc-environment carries a copy of mycarrier-helm's schema.
+      - name: mc-environment carries the current mycarrier-helm schema
+        run: python3 -I .github/scripts/sync_mc_environment_schema.py --check
+      - name: mc-environment schema script command line
+        run: python3 -I .github/scripts/test_sync_mc_environment_schema.py
       - name: Build mycarrier-helm dependencies
         run: helm dependency build charts/mycarrier-helm
       - name: trigger env checks and request bodies

@@ -722,3 +722,19 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "applications/frontend"
+  # The application rules are mycarrier-helm's, carried in definitions.mycarrierHelm of this chart's schema.
+  - it: refuses an application value that the mycarrier-helm schema rejects
+    set:
+      global.appStack: carriers
+      environments:
+        - name: dev
+          applications:
+            frontend:
+              image:
+                registry: ghcr.io
+                repository: mycarrier/frontend
+                tag:
+                  - "1.0.0"
+    asserts:
+      - failedTemplate:
+          errorPattern: "applications/frontend/image/tag': got array, want string"

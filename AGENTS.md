@@ -24,4 +24,6 @@ mycarrier-helm renders mc-mongodb from `charts/mycarrier-helm/charts/`, which is
 after any change under `charts/mc-mongodb/`, run `helm dependency update charts/mycarrier-helm` before rendering or
 testing mycarrier-helm locally (`render-examples.sh` does this itself).
 
+After a change to mycarrier-helm's `values.schema.json`, run `python3 .github/scripts/sync_mc_environment_schema.py`: mc-environment carries a copy of it, and CI fails on a stale one.
+
 Never edit `version:` in a `Chart.yaml`; the release workflow bumps it.
