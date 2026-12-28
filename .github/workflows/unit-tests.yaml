@@ -53,6 +53,10 @@ jobs:
           if grep -qx 'charts/mc-mongodb' <<<"$charts"; then
             charts=$(printf '%s\ncharts/mycarrier-helm\n' "$charts" | sort -u)
           fi
+          # mycarrier-helm's job runs the kube-linter scripts, so a change to them or to this workflow selects it too.
+          if grep -qE '^\.github/(scripts/(chart_renderer|test_[a-z_]+)_kubelinter\.sh|workflows/unit-tests\.yaml)$' <<<"$changed_files"; then
+            charts=$(printf '%s\ncharts/mycarrier-helm\n' "$charts" | grep . | sort -u)
+          fi
           if [[ -z "$charts" ]]; then
             echo "charts=[]" >> "$GITHUB_OUTPUT"
             exit 0
@@ -204,12 +208,33 @@ jobs:
         if: ${{ matrix.chart == 'charts/mycarrier-helm' }}
         run: python3 -I .github/scripts/test_scheduled_trigger_check.py
 
-      # chart-renderer lints every rendered mycarrier-helm package with kube-linter. A Rollout app's Services and prod
-      # HPA must pass its dangling checks, and a Service that selects no workload must still fail them (DEVOPS-534).
-      # A stack that deploys the in-cluster MongoDB must pass too, and a workload that reads another Secret must still
-      # fail the env checks. A scheduled test definition's CronJob (AQA-90) must pass as well: chart-renderer ignores
-      # only the PostSync hook's file by name. A created ServiceAccount must pass schema-validation, and one with a spec
-      # must still fail it. The binary is the version chart-renderer runs, checked against the release asset's sha256.
+      # The kubeconform run of the kube-linter step reads these, so it downloads no schema per manifest. The commit and
+      # path are chart-renderer's pin for Kubernetes schemas (ci/render/schemas/SOURCES.yaml).
+      - name: Check out the Kubernetes schemas
+        if: ${{ matrix.chart == 'charts/mycarrier-helm' }}
+        timeout-minutes: 5
+        # Not actions/checkout: with sparse-checkout it downloads the files in a `git checkout` that it does not retry.
+        run: |
+          dir="$RUNNER_TEMP/kubernetes-json-schema"
+          git init -q "$dir"
+          git -C "$dir" remote add origin https://github.com/yannh/kubernetes-json-schema
+          git -C "$dir" sparse-checkout set v1.36.6-standalone-strict
+          for attempt in 1 2 3; do
+            timeout 45 git -C "$dir" fetch -q --depth 1 --filter=blob:none origin d1c4696e4196b30341bd6831f1eaead0585ce936 &&
+              timeout 45 git -C "$dir" checkout -q -f FETCH_HEAD && exit 0
+            echo "attempt $attempt failed"
+            [ "$attempt" = 3 ] || sleep $((attempt * 5))
+          done
+          echo "::error::could not check out the Kubernetes schemas from yannh/kubernetes-json-schema"
+          exit 1
+
+      # chart-renderer checks every rendered mycarrier-helm package with kube-linter and kubeconform. A Rollout app's
+      # Services and prod HPA must pass its dangling checks, and a Service that selects no workload must still fail them
+      # (DEVOPS-534). A stack that deploys the in-cluster MongoDB must pass too, and a workload that reads another Secret
+      # must still fail the env checks. A scheduled test definition's CronJob (AQA-90) must pass as well: chart-renderer
+      # ignores only the PostSync hook's file by name. A created ServiceAccount must pass the schema check, and one with a
+      # spec, a wrong type or a duplicate key must still fail it. The binaries are the versions chart-renderer runs,
+      # checked against the release assets' sha256.
       - name: kube-linter on a Rollout app, the in-cluster MongoDB, a scheduled test definition and a ServiceAccount
         if: ${{ matrix.chart == 'charts/mycarrier-helm' }}
         run: |
@@ -217,6 +242,13 @@ jobs:
             https://github.com/stackrox/kube-linter/releases/download/v0.8.3/kube-linter-linux.tar.gz
           echo "1a6d8419b11971372971fdbc22682b684ebfb7cf1c39591662d1b6ca736c41df  $RUNNER_TEMP/kube-linter.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/kube-linter.tar.gz" -C "$RUNNER_TEMP" kube-linter
+          curl --retry 3 --retry-all-errors --connect-timeout 10 --max-time 60 -fsSLo "$RUNNER_TEMP/kubeconform.tar.gz" \
+            https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz ||
+            { echo "::error::could not download kubeconform 0.8.0"; exit 1; }
+          echo "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  $RUNNER_TEMP/kubeconform.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/kubeconform.tar.gz" -C "$RUNNER_TEMP" kubeconform
+          export KUBECONFORM="$RUNNER_TEMP/kubeconform"
+          export KUBE_SCHEMAS="$RUNNER_TEMP/kubernetes-json-schema/v1.36.6-standalone-strict"
           KUBE_LINTER="$RUNNER_TEMP/kube-linter" bash .github/scripts/test_rollout_services_kubelinter.sh
           KUBE_LINTER="$RUNNER_TEMP/kube-linter" bash .github/scripts/test_mongodb_kubelinter.sh
           KUBE_LINTER="$RUNNER_TEMP/kube-linter" bash .github/scripts/test_scheduled_trigger_kubelinter.sh

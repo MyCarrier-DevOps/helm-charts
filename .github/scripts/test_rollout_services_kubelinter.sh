@@ -9,7 +9,8 @@
 #   1. a Rollout app next to a Deployment app lints clean in preprod, in prod (rolling) and in prod as a canary;
 #   2. a Service that selects no workload still fails dangling-service (the check stays on).
 #
-# Usage: test_rollout_services_kubelinter.sh   (KUBE_LINTER=<path> to choose the binary)
+# Usage: KUBE_SCHEMAS=<dir> test_rollout_services_kubelinter.sh   (chart_renderer_kubelinter.sh says what <dir> is;
+#        KUBE_LINTER=<path> and KUBECONFORM=<path> choose the binaries)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

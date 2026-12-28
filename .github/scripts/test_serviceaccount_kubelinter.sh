@@ -7,9 +7,11 @@
 # spec ("additional properties 'spec' not allowed"). This checks that:
 #   1. stacks that create a ServiceAccount lint clean: by default, with the token automount off, with annotations, and
 #      with the projected token a labs POC mounts (global.projectedToken);
-#   2. the check stays on: a ServiceAccount with a spec still fails schema-validation.
+#   2. the schema check stays on: kubeconform still fails a ServiceAccount with a spec (an unknown field), one whose
+#      automountServiceAccountToken is a string (a wrong type), and one with that key twice (kubeconform -strict).
 #
-# Usage: test_serviceaccount_kubelinter.sh   (KUBE_LINTER=<path> to choose the binary)
+# Usage: KUBE_SCHEMAS=<dir> test_serviceaccount_kubelinter.sh   (chart_renderer_kubelinter.sh says what <dir> is;
+#        KUBE_LINTER=<path> and KUBECONFORM=<path> choose the binaries)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -84,24 +86,23 @@ clean lab-dev-annotations lab-dev stack annotations
 clean lab-dev-projected-token lab-dev stack projected-token
 clean prod prod stack
 
-# The check stays on: a ServiceAccount with a spec, as the chart rendered it before, still fails schema-validation.
-out="$TMP/spec"
-mkdir -p "$out"
-cat > "$out/serviceaccount.yaml" <<'EOF'
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: example-api
-  namespace: dev
-spec:
-  automountServiceAccountToken: true
-EOF
-res=$(lint "$out")
-rc=0
-grep -qE "$lint_error_re" <<<"$res" || rc=1
-grep -q "additional properties 'spec' not allowed" <<<"$res" || rc=1
-check "a ServiceAccount with a spec still fails schema-validation" "$rc"
-[ "$rc" = 0 ] || printf '%s\n' "$res"
+# The schema check stays on. refused NAME LINE ERROR: a ServiceAccount with LINE fails kubeconform with ERROR.
+refused() {
+  local out="$TMP/$1" res rc=0
+  mkdir -p "$out"
+  printf '%s\n' 'apiVersion: v1' 'kind: ServiceAccount' 'metadata:' '  name: example-api' '  namespace: dev' "$2" \
+    >"$out/serviceaccount.yaml"
+  res=$(lint "$out")
+  grep -q '^kubeconform failed' <<<"$res" || rc=1
+  grep -qE "$lint_error_re" <<<"$res" || rc=1
+  grep -qF "$3" <<<"$res" || rc=1
+  check "a ServiceAccount with $1 still fails the schema check" "$rc"
+  [ "$rc" = 0 ] || printf '%s\n' "$res"
+}
+# As the chart rendered it before.
+refused "a spec" 'spec: {automountServiceAccountToken: true}' "additional properties 'spec' not allowed"
+refused "a string automount" 'automountServiceAccountToken: "yes"' "got string, want null or boolean"
+refused "a duplicate key" $'automountServiceAccountToken: true\nautomountServiceAccountToken: false' 'already set in map'
 
 if [ "$fail" -ne 0 ]; then echo "$fail check(s) failed"; exit 1; fi
 echo "all kube-linter checks passed"
