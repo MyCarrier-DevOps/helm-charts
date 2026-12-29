@@ -2103,8 +2103,7 @@ tests:
   # (helm.testtrigger.v2request: the v1 request without TestFilters, plus TestEnvironmentTag, TestTags and MultiRun),
   # with the same canary overrides as the v1 path: the -preview ServiceAddress, RunKind canary, SlipStep none,
   # Tolerations [] and a string CorrelationId. TESTS_TRIGGER_VERSION tells the script to check v2 and post to
-  # /v2/trigger. These run in preprod: in prod, triggertestengine.yaml still refuses the tag for a prod canary Rollout
-  # until DEVOPS-613 (see the last test below).
+  # /v2/trigger. These run in preprod; the last test below renders the prod-tests ConfigMap of a tagged application in prod.
   - it: "AQA-109: sends the v2 request with the canary overrides for test definitions with testEnvironmentTag"
     template: analysistemplate.yaml
     documentSelector: &v2TestsTemplate
@@ -2259,7 +2258,7 @@ tests:
   # AQA-109 R5: TestEngine refuses a canary in a prod-class environment (contains prod, not preprod) whose Stage starts
   # with preprod. The v2 Stage is the tag after TestEngine's clean-up (characters outside A-Za-z0-9- become -, runs of -
   # collapse, - is trimmed at both ends), compared without case. prod-saia is prod-class and is not the prod
-  # environment that the DEVOPS-613 guard in triggertestengine.yaml covers.
+  # environment, where triggertestengine.yaml renders the prod-tests ConfigMap in place of the hook.
   - it: "AQA-109: fails a prod-class tag whose Stage starts with preprod"
     template: analysistemplate.yaml
     set: &v2ProdClass
@@ -2382,14 +2381,27 @@ tests:
           path: spec.metrics[0].provider.job.spec.template.spec.containers[0].env[3].value
           pattern: '"TestName": "t6"'
 
-  # Not changed by AQA-109: in the prod environment a canary Rollout gets no PostSync hook, and rollout-watch posts its
-  # prod-tests request to the v1 trigger only until DEVOPS-613, so triggertestengine.yaml still refuses the tag there.
-  - it: "AQA-109: the prod canary Rollout still fails on the tag until DEVOPS-613"
+  # In the prod environment a canary Rollout gets no PostSync hook: triggertestengine.yaml renders the v2 request in the
+  # prod-tests ConfigMap, and rollout-watch posts it to /v2/trigger (AQA-136).
+  - it: "AQA-136: the prod canary Rollout renders the v2 prod-tests ConfigMap for the tag"
     template: triggertestengine.yaml
     set:
-      <<: *v2
-      environment:
-        name: prod
+      <<: *prod
+      applications:
+        api:
+          <<: *api
+          testtrigger:
+            testdefinitions:
+              - name: apitests
+                containerImage: testing/mycarrier/api/tests
+                containerTag: 1.0.0
+                secretId: vault:QA/data/app_auth#SecretId
+                testEnvironmentTag: CoreAPI
     asserts:
-      - failedTemplate:
-          errorPattern: "a Rollout in prod cannot use testEnvironmentTag yet"
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: data.version
+          value: v2

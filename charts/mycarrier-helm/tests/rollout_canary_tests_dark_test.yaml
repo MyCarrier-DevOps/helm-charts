@@ -716,7 +716,7 @@ tests:
 
   # AQA-109 R1: a leader whose test definitions set testEnvironmentTag sends tests-dark to TestEngine's v2 trigger, with
   # the stable ServiceAddress and the canary header, as on v1. This suite renders no triggertestengine.yaml, so prod
-  # shows the AnalysisTemplate alone; a full prod render still stops at the DEVOPS-613 guard there.
+  # shows the AnalysisTemplate alone.
   - it: "AQA-109: sends the leader's tests-dark to the v2 trigger with the stable Service and the canary header"
     template: analysistemplate.yaml
     documentSelector: *testsDarkTemplate
