@@ -429,8 +429,8 @@ The render fails, naming the application, the test definition and the field, whe
 
 - a definition sets both `filters` (not empty) and `testEnvironmentTag`;
 - `testTags` or `multiRun: true` is set without `testEnvironmentTag`;
-- more than 4 definitions of an application set `multiRun: true` and its canary `tests` or `tests-dark` template renders
-  (TestEngine answers `422` to more than 4 per request). The hook does not check this: it gets the `422` and logs an
+- more than 4 definitions of an application set `multiRun: true` and its canary `tests` or `tests-dark` template, or its
+  `<fullName>-prod-tests` ConfigMap, renders (TestEngine answers `422` to more than 4 per request). The hook does not check this: it gets the `422` and logs an
   `ERROR:` line, so keep `multiRun: true` on at most 4 definitions there too;
 - the tag or a test tag has a character other than letters, digits, `_`, `.` and `-`, is longer than 100 characters, or
   (the tag) has no letter or digit; or there are more than 10 `testTags`;

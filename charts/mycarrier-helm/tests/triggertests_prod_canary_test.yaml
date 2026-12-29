@@ -684,6 +684,52 @@ tests:
       - failedTemplate:
           errorPattern: "application 'api': global.testengineWebhookUrl cannot be set in prod"
 
+  # TestEngine's /v2/trigger refuses (422) more than 4 entries with MultiRun, and rollout-watch only logs that, so the
+  # render fails where no tests or tests-dark template checks it (the dark stage is off here).
+  - it: "AQA-136: fails more than 4 multiRun definitions in the prod-tests ConfigMap"
+    set:
+      global: *globalDarkOff
+      environment: *prod
+      applications:
+        api:
+          deploymentType: rollout
+          image: *image
+          ports: *ports
+          testtrigger:
+            testdefinitions:
+              - {name: t1, containerImage: testing/mycarrier/api/tests, containerTag: 1.0.0, secretId: "vault:QA/data/app_auth#SecretId", testEnvironmentTag: CoreAPI, multiRun: true}
+              - {name: t2, containerImage: testing/mycarrier/api/tests, containerTag: 1.0.0, secretId: "vault:QA/data/app_auth#SecretId", testEnvironmentTag: CoreAPI, multiRun: true}
+              - {name: t3, containerImage: testing/mycarrier/api/tests, containerTag: 1.0.0, secretId: "vault:QA/data/app_auth#SecretId", testEnvironmentTag: CoreAPI, multiRun: true}
+              - {name: t4, containerImage: testing/mycarrier/api/tests, containerTag: 1.0.0, secretId: "vault:QA/data/app_auth#SecretId", testEnvironmentTag: CoreAPI, multiRun: true}
+              - {name: t5, containerImage: testing/mycarrier/api/tests, containerTag: 1.0.0, secretId: "vault:QA/data/app_auth#SecretId", testEnvironmentTag: CoreAPI, multiRun: true}
+    asserts:
+      - failedTemplate:
+          errorPattern: "application 'api': 5 test definitions set multiRun: true, .* so the prod tests that rollout-watch starts after promotion would not run"
+
+  - it: "AQA-136: renders the prod-tests ConfigMap with 4 multiRun definitions"
+    set:
+      global: *globalDarkOff
+      environment: *prod
+      applications:
+        api:
+          deploymentType: rollout
+          image: *image
+          ports: *ports
+          testtrigger:
+            testdefinitions:
+              - {name: t1, containerImage: testing/mycarrier/api/tests, containerTag: 1.0.0, secretId: "vault:QA/data/app_auth#SecretId", testEnvironmentTag: CoreAPI, multiRun: true}
+              - {name: t2, containerImage: testing/mycarrier/api/tests, containerTag: 1.0.0, secretId: "vault:QA/data/app_auth#SecretId", testEnvironmentTag: CoreAPI, multiRun: true}
+              - {name: t3, containerImage: testing/mycarrier/api/tests, containerTag: 1.0.0, secretId: "vault:QA/data/app_auth#SecretId", testEnvironmentTag: CoreAPI, multiRun: true}
+              - {name: t4, containerImage: testing/mycarrier/api/tests, containerTag: 1.0.0, secretId: "vault:QA/data/app_auth#SecretId", testEnvironmentTag: CoreAPI, multiRun: true}
+              - {name: t5, containerImage: testing/mycarrier/api/tests, containerTag: 1.0.0, secretId: "vault:QA/data/app_auth#SecretId", testEnvironmentTag: CoreAPI, multiRun: false}
+    asserts:
+      - equal:
+          path: data.version
+          value: v2
+      - matchRegex:
+          path: data["request.json"]
+          pattern: '"MultiRun": true'
+
   - it: "AQA-38: a v1 application's ConfigMap has no version key (results API)"
     set:
       global: *global
