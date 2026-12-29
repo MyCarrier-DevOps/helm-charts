@@ -568,11 +568,10 @@ tests:
           path: spec.template.spec.containers[0].command[2]
           pattern: '"ServiceAddress": "http://mycarrier-api\.preprod\.svc\.cluster\.local:80"'
 
-  # AQA-38: rollout-watch posts request.json to TestEngine's v1 trigger only until it reads the ConfigMap's version key
-  # (DEVOPS-613), and v1 refuses a v2 request with a 422. So a prod canary Rollout whose test definitions set
-  # testEnvironmentTag fails the render. A v1 application has no version key, so its ConfigMap is unchanged. The dark
-  # stage is off in the v2 cases so that only this guard can fail them (tests-dark takes a tag since AQA-109).
-  - it: "AQA-38: refuses testEnvironmentTag on a prod canary Rollout until rollout-watch posts v2 (results API)"
+  # AQA-136: a prod canary Rollout whose test definitions set testEnvironmentTag renders the v2 request and version: v2
+  # in its ConfigMap, and no PostSync hook; rollout-watch posts it to /v2/trigger (DEVOPS-613). A v1 application has no
+  # version key, so its ConfigMap is unchanged. The dark stage is off in the v2 cases, so they test this template alone.
+  - it: "AQA-136: renders the v2 request and version v2 in a prod canary Rollout's ConfigMap (results API)"
     set:
       global: &globalDarkOff
         <<: *global
@@ -598,10 +597,27 @@ tests:
                 resultsApiUrl: vault:QA/data/autotestresults_api#url
                 resultsApiKey: vault:DevOps/data/autotestresults_api/api#key
     asserts:
-      - failedTemplate:
-          errorPattern: 'application ''api'': a Rollout in prod cannot use testEnvironmentTag yet\..*posts to TestEngine''s v1 trigger only until DEVOPS-613.*Keep filters on applications\.api\.testtrigger\.testdefinitions in the prod values'
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: mycarrier-api-prod-tests
+      - equal:
+          path: data.version
+          value: v2
+      - matchRegex:
+          path: data["request.json"]
+          pattern: '(?s)"TestEnvironmentTag": "CoreAPI",.*"TestTags": \[\s*"Smoke"\s*\]'
+      - matchRegex:
+          path: data["request.json"]
+          pattern: 'ResultsApi'
+      - notMatchRegex:
+          path: data["request.json"]
+          pattern: 'TestFilters|SlipStep|MultiRun'
 
-  - it: "AQA-38: refuses testEnvironmentTag on a prod canary Rollout until rollout-watch posts v2 (no results API)"
+  - it: "AQA-136: renders the v2 request and version v2 in a prod canary Rollout's ConfigMap (no results API)"
     set:
       global: *globalDarkOff
       environment: *prod
@@ -618,8 +634,55 @@ tests:
                 secretId: vault:QA/data/app_auth#SecretId
                 testEnvironmentTag: CoreAPI
     asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: data.version
+          value: v2
+      - matchRegex:
+          path: data["request.json"]
+          pattern: '"TestEnvironmentTag": "CoreAPI"'
+      - notMatchRegex:
+          path: data["request.json"]
+          pattern: 'TestFilters|TestTags|MultiRun|ResultsApi'
+
+  # AQA-136 R3: the shared-key and TestEngine URL guards hold for a v2 application too.
+  - it: "AQA-136: fails a per-application apikey on a prod canary Rollout with testEnvironmentTag"
+    set:
+      global: *globalDarkOff
+      environment: *prod
+      applications:
+        api:
+          deploymentType: rollout
+          image: *image
+          ports: *ports
+          testtrigger:
+            apikey: vault:Secrets/data/myteam/testengine#apikey
+            testdefinitions:
+              - *prodV2Definition
+    asserts:
       - failedTemplate:
-          errorPattern: "application 'api': a Rollout in prod cannot use testEnvironmentTag yet"
+          errorPattern: "application 'api': testtrigger.apikey must be vault:DevOps/data/testengine/api#encoded_header or unset"
+
+  - it: "AQA-136: fails global.testengineWebhookUrl on a prod canary Rollout with testEnvironmentTag"
+    set:
+      global:
+        <<: *globalDarkOff
+        testengineWebhookUrl: https://testengine.example.com/v1/trigger
+      environment: *prod
+      applications:
+        api:
+          deploymentType: rollout
+          image: *image
+          ports: *ports
+          testtrigger:
+            testdefinitions:
+              - *prodV2Definition
+    asserts:
+      - failedTemplate:
+          errorPattern: "application 'api': global.testengineWebhookUrl cannot be set in prod"
 
   - it: "AQA-38: a v1 application's ConfigMap has no version key (results API)"
     set:

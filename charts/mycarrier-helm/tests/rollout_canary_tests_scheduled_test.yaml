@@ -83,8 +83,7 @@ tests:
       - failedTemplate:
           errorPattern: "application 'api': its canary analysis runs the chart's tests AnalysisTemplate .* and it has none\\. .* Test definitions with schedule do not count"
 
-  # A scheduled definition is always v1 (filters). Outside prod a plain definition can be on v2 (testEnvironmentTag;
-  # prod canaries refuse it under DEVOPS-613); the Job then sets TESTS_TRIGGER_VERSION v2 from the plain definitions
+  # A scheduled definition is always v1 (filters). A plain definition can be on v2 (testEnvironmentTag); the Job then sets TESTS_TRIGGER_VERSION v2 from the plain definitions
   # only, as the request does, rather than failing the render as a v1/v2 mix.
   - it: takes the trigger version of the tests Job from the definitions without schedule
     template: analysistemplate.yaml

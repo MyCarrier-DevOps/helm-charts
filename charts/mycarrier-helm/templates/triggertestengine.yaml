@@ -23,29 +23,22 @@
 {{- /* A prod canary Rollout gets no PostSync hook (Tech Spec D7): the hook can fire at the start of a canary sync, after
        the last promote or after an abort, so it could test the wrong version. The release's rollout-watch starts
        prod_tests after promotion instead (DEVOPS-319): it posts request.json from the <fullName>-prod-tests ConfigMap
-       labelled with this release's correlation id, the same v1 request the hook sends (helm.testtrigger.v1request).
+       labelled with this release's correlation id, the same request the hook sends (helm.testtrigger.v1request or v2request).
        It posts with the shared key and the Management-cluster URL, so
        a per-application key or a TestEngine URL override fails the render instead of being ignored. The ConfigMap
        never renders where the hook does, so prod_tests never starts twice.
        AQA-38: an application whose test definitions set testEnvironmentTag goes to TestEngine's v2 trigger
        (helm.testtrigger.version): request.json then holds the v2 request (helm.testtrigger.v2request), and the key
-       version, v2, tells rollout-watch to post it to /v2/trigger. Without the key the request is v1, as before; a
-       rollout-watch that does not read it posts the v2 request to /v1/trigger, which refuses it with a 422. */}}
+       version: v2 marks it. rollout-watch posts it to /v2/trigger (DEVOPS-613): its testengine-trigger CLI tells v1 from
+       v2 by the request itself. Without the key the request is v1, as before. */}}
 {{- $triggerVersion := include "helm.testtrigger.version" $appContext }}
 {{- if eq (include "helm.canary.prodTestsByRolloutWatch" $appContext) "true" }}
-{{- /* AQA-38: rollout-watch's start-prod-tests does not read the ConfigMap's version key yet (DEVOPS-613). It would post
-       the v2 request to /v1/trigger, which refuses it with a 422, and the prod tests would not run. Remove this check once
-       DEVOPS-613 ships (rollout-watch posts a version: v2 request to /v2/trigger), and bring back the unit tests that
-       assert the v2 ConfigMap; the v2 branch of the ConfigMap below is ready for it. */}}
-{{- if eq $triggerVersion "v2" }}
-{{- fail (printf "application '%s': a Rollout in prod cannot use testEnvironmentTag yet. The chart renders no PostSync hook for it: the release's rollout-watch starts prod_tests after promotion and posts to TestEngine's v1 trigger only until DEVOPS-613, which refuses a v2 request with a 422, so its prod tests would not run. Keep filters on applications.%s.testtrigger.testdefinitions in the prod values." $appName $appName) }}
-{{- end }}
 {{- $apikey := dig "testtrigger" "apikey" "" $appValues | default "" | toString }}
 {{- if and $apikey (ne $apikey "vault:DevOps/data/testengine/api#encoded_header") }}
 {{- fail (printf "application '%s': testtrigger.apikey must be vault:DevOps/data/testengine/api#encoded_header or unset for a Rollout in prod. The chart renders no PostSync hook for it: the release's rollout-watch starts prod_tests after promotion with that shared key (DEVOPS-319), so a per-application key would not be used. Remove testtrigger.apikey, or set it to vault:DevOps/data/testengine/api#encoded_header." $appName) }}
 {{- end }}
 {{- if (dig "testengineWebhookUrl" "" ($.Values.global | default dict)) }}
-{{- fail (printf "application '%s': global.testengineWebhookUrl cannot be set in prod while a Rollout has a testtrigger. The chart renders no PostSync hook for the Rollout: the release's rollout-watch starts prod_tests after promotion through TestEngine's v1 trigger on the Management cluster (DEVOPS-319), so the URL would not be used. Remove global.testengineWebhookUrl from the prod values." $appName) }}
+{{- fail (printf "application '%s': global.testengineWebhookUrl cannot be set in prod while a Rollout has a testtrigger. The chart renders no PostSync hook for the Rollout: the release's rollout-watch starts prod_tests after promotion through the TestEngine on the Management cluster (DEVOPS-319), so the URL would not be used. Remove global.testengineWebhookUrl from the prod values." $appName) }}
 {{- end }}
 ---
 apiVersion: v1
