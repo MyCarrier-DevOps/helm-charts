@@ -473,7 +473,8 @@ Because every definition of an application uses the same trigger, such an applic
 
 **Rollback:** put `filters` back in place of the tag. Do the same if TestEngine switches v2 off: the hook then logs the
 switched-off `ERROR:` line and runs no tests until `filters` are back. Before you pin a chart version from before
-AQA-136, put `filters` back in the prod values of a prod canary Rollout: that version fails the render for the tag.
+AQA-136, put `filters` back in the prod values of a prod canary Rollout: 4.7.33 to 4.8.12 fail the render for the tag,
+and 4.7.32 or older ignore it and send no filter, which runs every test.
 
 ## Environment variables for test pods (`env`)
 
